@@ -3,25 +3,30 @@ set -euo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DEPS=false
+INSTALL_PANEL=false
 INSTALL_LOGIN=false
 INIT_MODE="koyu"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --deps|--tam) INSTALL_DEPS=true; shift ;;
+        --panel) INSTALL_PANEL=true; shift ;;
         --login) INSTALL_LOGIN=true; shift ;;
-        --hepsi|--all) INSTALL_DEPS=true; INSTALL_LOGIN=true; shift ;;
+        --hepsi|--all) INSTALL_DEPS=true; INSTALL_PANEL=true; INSTALL_LOGIN=true; shift ;;
         --mod) INIT_MODE="${2:-koyu}"; shift 2 ;;
         -h|--help)
             cat <<EOF
 KDE Plasma 6 Glass Tema Paketi Kurulum Betiği
 
 Kullanım:
-  ./kur.sh                     Yalnızca tema, plasmoid, tarayıcı ve KWin ayarlarını kurar
-  ./kur.sh --deps              Ek olarak RPM paketleri (kvantum, cava, qt6-qtwebsockets-devel),
-                               Fluent Orange simgeler, Bibata imleçler ve FancyTasksNG (TR) kurar
-  ./kur.sh --login             Plasma Login giriş ekranı duvar kağıdını da ayarlar (sudo/pkexec)
-  ./kur.sh --hepsi             Tümünü tek seferde kurar
+  ./kur.sh                     Temalar, plasmoidler, tarayıcı, kilit ekranı ve KWin ayarlarını kurar
+  ./kur.sh --deps              Fedora paketleri (kvantum, cava, qt6-qtwebsockets-devel, haruna,
+                               jetbrains-mono-fonts-all), AppGrid (COPR), Fluent Orange simgeler,
+                               Bibata imleçler, Flatpak tema uzantıları ve FancyTasksNG (TR) kurar
+  ./kur.sh --panel             Yüzen cam alt paneli (AppGrid + Görselleştirici + FancyTasksNG +
+                               Ev Klasörü + Tepsi + Saat) ve sağ üst Anurati saati otomatik dizer
+  ./kur.sh --login             Plasma Login giriş ekranı duvar kağıdını ayarlar (sudo/pkexec)
+  ./kur.sh --hepsi             Yukarıdakilerin TÜMÜNÜ tek seferde kurar (yeni/iş bilgisayarı için)
   ./kur.sh --mod koyu|acik|alacakaranlik
 EOF
             exit 0
@@ -30,7 +35,7 @@ EOF
     esac
 done
 
-echo "==> 1/7 Tema dosyaları kuruluyor..."
+echo "==> 1/8 Tema, font, Konsole ve duvar kağıdı dosyaları kuruluyor..."
 mkdir -p \
     "$HOME/.local/share/color-schemes" \
     "$HOME/.local/share/plasma/desktoptheme" \
@@ -55,20 +60,19 @@ cp -a "$REPO_DIR/themes/konsole/." "$HOME/.local/share/konsole/"
 cp -a "$REPO_DIR/fonts/." "$HOME/.local/share/fonts/"
 cp -a "$REPO_DIR/wallpaper/hummingbird-lily-clean.jpg" "$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg"
 
-# Global temalardaki duvar kağıdı yolunu mevcut kullanıcı dizinine göre güncelle
 for d in "$HOME/.local/share/plasma/look-and-feel"/org.kadir.glass*.desktop/contents/defaults; do
     sed -i "s|^Image=file://.*hummingbird-lily-clean.jpg|Image=file://$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg|" "$d"
 done
 
-echo "==> 2/7 Plasmoidler kuruluyor (Kurve + MPRIS + Şarkı Sözleri, Saat)..."
+echo "==> 2/8 Plasmoidler kuruluyor (Kurve+MPRIS+Sözler, BetterModernClock, Andromeda, Menu11...)..."
 cp -a "$REPO_DIR/plasmoids/." "$HOME/.local/share/plasma/plasmoids/"
 chmod 700 "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer/contents/ui/tools/commandMonitor" 2>/dev/null || true
 
-echo "==> 3/7 tema-degistir aracı kuruluyor..."
+echo "==> 3/8 tema-degistir aracı kuruluyor..."
 install -m 755 "$REPO_DIR/bin/tema-degistir" "$HOME/.local/bin/tema-degistir"
 sed "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
 
-echo "==> 4/7 Firefox & Edge tema uyumu kuruluyor..."
+echo "==> 4/8 Firefox & Edge tema uyumu kuruluyor..."
 if [[ -d "$HOME/.mozilla/firefox" ]]; then
     for prof in "$HOME/.mozilla/firefox"/*.default-release; do
         [[ -d "$prof" ]] || continue
@@ -81,9 +85,15 @@ if command -v microsoft-edge-beta >/dev/null 2>&1; then
     cp -a "$REPO_DIR/browsers/edge/microsoft-edge-beta.desktop" "$HOME/.local/share/applications/microsoft-edge-beta.desktop"
 fi
 
-echo "==> 5/7 KWin Blur ve Şarkı Sözleri Üstte Tut kuralları yazılıyor..."
+echo "==> 5/8 KWin (Blur, Alt+Tab, Şarkı Sözleri Üstte Tut), KRunner ve Kilit Ekranı ayarlanıyor..."
 kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 13
 kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 2
+kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
+kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
+kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_translucencyEnabled true
+kwriteconfig6 --file kwinrc --group TabBox --key LayoutName "thumbnail_grid"
+kwriteconfig6 --file krunnerrc --group General --key FreeFloating true
+kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg"
 
 python3 - <<'PY'
 import os, configparser
@@ -94,12 +104,14 @@ if os.path.exists(p):
     cfg.read(p, encoding="utf-8")
 if not cfg.has_section("General"):
     cfg.add_section("General")
-rules = [r for r in cfg.get("General", "rules", fallback="").strip().split(",") if r]
+order_key = "Order" if cfg.has_option("General", "Order") else "rules"
+rules = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r]
 for rid in ["glass-lyrics-above-on", "glass-lyrics-above-off"]:
     if rid not in rules:
         rules.append(rid)
-cfg.set("General", "count", str(len(rules)))
-cfg.set("General", "rules", ",".join(rules))
+cfg.set("General", order_key, ",".join(rules))
+if order_key == "rules":
+    cfg.set("General", "count", str(len(rules)))
 cfg["glass-lyrics-above-on"] = {
     "Description": "Şarkı Sözleri Üstte Tut (Açık)",
     "above": "true",
@@ -123,9 +135,13 @@ with open(p, "w", encoding="utf-8") as f:
 PY
 
 if $INSTALL_DEPS; then
-    echo "==> 6/7 Sistem paketleri, Fluent Orange simgeler, Bibata imleçler ve FancyTasksNG (TR) kuruluyor..."
+    echo "==> 6/8 Sistem paketleri, AppGrid, Fluent Orange simgeler, Bibata imleçler, Flatpak ve FancyTasksNG (TR) kuruluyor..."
     if command -v dnf5 >/dev/null 2>&1; then
-        pkexec dnf5 install -y kvantum cava qt6-qtwebsockets-devel python3-websockets
+        pkexec bash -c '
+            dnf5 copr enable -y scujas/plasma-applet-appgrid || true
+            dnf5 install -y kvantum cava qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna plasma-applet-appgrid || \
+            dnf5 install -y kvantum cava qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna
+        '
     fi
     if [[ ! -d "$HOME/.local/share/icons/Fluent-orange-dark" ]]; then
         rm -rf /tmp/Fluent-icon-theme
@@ -146,6 +162,15 @@ if $INSTALL_DEPS; then
         /tmp/FancyTasksNG-tr/tr-guncelle.sh
         rm -rf /tmp/FancyTasksNG-tr
     fi
+    if command -v flatpak >/dev/null 2>&1; then
+        flatpak install -y --noninteractive flathub org.kde.KStyle.Kvantum//6.10 org.gtk.Gtk3theme.Breeze 2>/dev/null || true
+        flatpak override --user \
+            --filesystem=xdg-config/Kvantum:ro \
+            --filesystem=xdg-config/gtk-3.0:ro \
+            --filesystem=xdg-config/gtk-4.0:ro \
+            --filesystem=xdg-data/icons:ro \
+            --filesystem=/usr/share/icons:ro || true
+    fi
 fi
 
 if $INSTALL_LOGIN; then
@@ -165,11 +190,26 @@ EOF
     "
 fi
 
-echo "==> 7/7 Önbellekler yenileniyor ve tema uygulanıyor ($INIT_MODE)..."
+echo "==> 7/8 Önbellekler yenileniyor ve tema uygulanıyor ($INIT_MODE)..."
 fc-cache -f "$HOME/.local/share/fonts" >/dev/null 2>&1 || true
 "$HOME/.local/bin/tema-degistir" "$INIT_MODE"
 kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1 || true
-systemctl --user restart plasma-plasmashell.service || true
 
-echo "==> Kurulum tamamlandı!"
+if $INSTALL_PANEL; then
+    echo "==> 8/8 Yüzen cam alt panel ve masaüstü düzeni uygulanıyor..."
+    systemctl --user restart plasma-plasmashell.service || true
+    sleep 3
+    SCRIPT_CONTENT="$(sed "s|__HOME__|$HOME|g" "$REPO_DIR/configs/panel-duzeni-kur.js")"
+    if command -v qdbus6 >/dev/null 2>&1; then
+        qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$SCRIPT_CONTENT" || true
+    elif command -v qdbus >/dev/null 2>&1; then
+        qdbus org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$SCRIPT_CONTENT" || true
+    fi
+    systemctl --user restart plasma-plasmashell.service || true
+else
+    echo "==> 8/8 Plasma yeniden başlatılıyor..."
+    systemctl --user restart plasma-plasmashell.service || true
+fi
+
+echo "==> Kurulum tamamlandı! (Tema değiştirmek için: tema-degistir koyu|acik|alacakaranlik)"
