@@ -1,0 +1,72 @@
+/* Glass Dark / Glass Light KDE Theme Sync + Translucent Toolbar for Firefox */
+/* Automatically follows system prefers-color-scheme (Dark / Light) */
+/* Requires Better Blur DX (force blur for firefox) + KWin opacity rule */
+
+:root {
+  --glass-bg: rgba(243, 245, 248, 0.78);
+  --glass-surface: rgba(232, 236, 242, 0.80);
+  --glass-tab-active: rgba(255, 255, 255, 0.88);
+  --glass-fg: #1d232b;
+  --glass-accent: #d47a4a;
+  --glass-border: rgba(29, 35, 43, 0.10);
+  --toolbar-bgcolor: var(--glass-bg) !important;
+  --lwt-accent-color: transparent !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass-bg: rgba(20, 24, 30, 0.72);
+    --glass-surface: rgba(27, 32, 41, 0.78);
+    --glass-tab-active: rgba(40, 48, 60, 0.84);
+    --glass-fg: #eef2f6;
+    --glass-accent: #e5966a;
+    --glass-border: rgba(255, 255, 255, 0.08);
+    --toolbar-bgcolor: var(--glass-bg) !important;
+    --lwt-accent-color: transparent !important;
+  }
+}
+
+#navigator-toolbox {
+  background-color: var(--glass-bg) !important;
+  background-image: none !important;
+  border-bottom: 1px solid var(--glass-border) !important;
+}
+
+#titlebar,
+#TabsToolbar,
+#nav-bar,
+#PersonalToolbar {
+  background-color: transparent !important;
+  background-image: none !important;
+  color: var(--glass-fg) !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.tab-background {
+  border-radius: 9px !important;
+  margin-block: 3px !important;
+}
+
+.tab-background[selected="true"] {
+  background-color: var(--glass-tab-active) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14) !important;
+}
+
+#urlbar-background {
+  background-color: var(--glass-surface) !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--glass-border) !important;
+}
+
+#urlbar[focused="true"] > #urlbar-background {
+  border-color: var(--glass-accent) !important;
+  box-shadow: 0 0 0 1px var(--glass-accent) !important;
+}
+
+menupopup {
+  --panel-background: var(--glass-surface) !important;
+  --panel-color: var(--glass-fg) !important;
+  --panel-border-radius: 10px !important;
+  --panel-border-color: var(--glass-border) !important;
+}

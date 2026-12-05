@@ -1,0 +1,422 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+STATE_DIR="$HOME/.local/state/glass-blur"
+CACHE_DIR="$HOME/.cache/glass-blur"
+SYSTEMD_USER_DIR="$HOME/.config/systemd/user"
+USER_PLUGIN_SO="$HOME/.local/lib/qt6/plugins/kwin/effects/plugins/better_blur_dx.so"
+SYS_PLUGIN_SO="/usr/lib64/qt6/plugins/kwin/effects/plugins/better_blur_dx.so"
+UPSTREAM_REPO="https://github.com/xarblu/kwin-effects-better-blur-dx.git"
+
+# Asset paths (work both from repo dir and after install into ~/.local/share/glass-blur)
+ASSET_DIR="$SCRIPT_DIR"
+if [[ ! -f "$ASSET_DIR/firefox-glass-userChrome.css" && -d "$HOME/.local/share/glass-blur" ]]; then
+    ASSET_DIR="$HOME/.local/share/glass-blur"
+fi
+
+WINDOW_CLASSES=$'systemsettings\norg.kde.discover\nplasma-discover\norg.kde.plasma-systemmonitor\nplasma-systemmonitor\norg.kde.kinfocenter\nkinfocenter\norg.kde.plasma-welcome\nplasma-welcome\norg.kde.elisa\nelisa\norg.kde.kcalc\nkcalc\norg.mozilla.firefox\nfirefox\nmicrosoft-edge-beta\nmicrosoft-edge'
+
+notify_user() {
+    local title="$1"
+    local body="$2"
+    local urgency="${3:-normal}"
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "Glass Blur" -u "$urgency" -i preferences-desktop-effects "$title" "$body" >/dev/null 2>&1 || true
+    fi
+}
+
+get_kwin_ver() {
+    if command -v rpm >/dev/null 2>&1 && rpm -q kwin >/dev/null 2>&1; then
+        rpm -q --qf '%{VERSION}' kwin
+    elif command -v kwin_wayland >/dev/null 2>&1; then
+        kwin_wayland --version 2>/dev/null | awk '{print $NF}'
+    else
+        echo "unknown"
+    fi
+}
+
+get_kwin_full_ver() {
+    if command -v rpm >/dev/null 2>&1 && rpm -q kwin >/dev/null 2>&1; then
+        rpm -q --qf '%{VERSION}-%{RELEASE}' kwin
+    else
+        get_kwin_ver
+    fi
+}
+
+rpm_matches_kwin() {
+    local kver
+    kver="$(get_kwin_ver)"
+    command -v rpm >/dev/null 2>&1 || return 1
+    rpm -q kwin-effects-better-blur-dx >/dev/null 2>&1 || return 1
+    rpm -q --requires kwin-effects-better-blur-dx 2>/dev/null | grep -qx "kwin = ${kver}"
+}
+
+plugin_installed() {
+    [[ -f "$SYS_PLUGIN_SO" || -f "$USER_PLUGIN_SO" ]]
+}
+
+reconfigure_kwin() {
+    local target="${1:-better_blur_dx}"
+    busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1 || \
+    qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+    if [[ "$target" == "better_blur_dx" ]]; then
+        busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects unloadEffect s blur >/dev/null 2>&1 || true
+        busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects loadEffect s better_blur_dx >/dev/null 2>&1 || true
+        busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects reconfigureEffect s better_blur_dx >/dev/null 2>&1 || true
+    else
+        busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects unloadEffect s better_blur_dx >/dev/null 2>&1 || true
+        busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects loadEffect s blur >/dev/null 2>&1 || true
+        busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects reconfigureEffect s blur >/dev/null 2>&1 || true
+    fi
+}
+
+apply_kwin_config() {
+    echo "==> KWin Better Blur DX ayarları uygulanıyor..."
+    kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled false
+    kwriteconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled true
+    kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
+    kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_translucencyEnabled true
+
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurStrength 13
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key NoiseStrength 2
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurMatching true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurNonMatching false
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDecorations true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurMenus true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDocks true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key WindowClasses "$WINDOW_CLASSES"
+}
+
+restore_stock_blur() {
+    kwriteconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled false
+    kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
+}
+
+apply_kwin_rules() {
+    echo "==> KWin pencere kuralları uygulanıyor (QML sistem uygulamaları + KCalc + Firefox/Edge)..."
+    python3 - <<'PY'
+import os, configparser
+
+p = os.path.expanduser("~/.config/kwinrulesrc")
+cfg = configparser.RawConfigParser()
+cfg.optionxform = str
+if os.path.exists(p):
+    cfg.read(p, encoding="utf-8")
+
+if not cfg.has_section("General"):
+    cfg.add_section("General")
+
+order_key = "Order" if cfg.has_option("General", "Order") else "rules"
+rules = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r]
+for rid in ["glass-blur-apps", "glass-blur-browsers"]:
+    if rid not in rules:
+        rules.append(rid)
+
+cfg.set("General", order_key, ",".join(rules))
+if order_key == "rules":
+    cfg.set("General", "count", str(len(rules)))
+
+cfg["glass-blur-apps"] = {
+    "Description": "Glass Blur — Sistem Uygulamaları (QML + KCalc)",
+    "opacityactive": "88",
+    "opacityactiverule": "2",
+    "opacityinactive": "84",
+    "opacityinactiverule": "2",
+    "types": "1",
+    "wmclass": r"^(systemsettings|org\.kde\.discover|plasma-discover|org\.kde\.plasma-systemmonitor|plasma-systemmonitor|org\.kde\.kinfocenter|kinfocenter|org\.kde\.plasma-welcome|plasma-welcome|org\.kde\.elisa|elisa|org\.kde\.kcalc|kcalc)$",
+    "wmclassmatch": "3",
+}
+
+cfg["glass-blur-browsers"] = {
+    "Description": "Glass Blur — Tarayıcılar (Firefox + Edge)",
+    "opacityactive": "94",
+    "opacityactiverule": "2",
+    "opacityinactive": "88",
+    "opacityinactiverule": "2",
+    "types": "1",
+    "wmclass": r"^(org\.mozilla\.firefox|firefox|microsoft-edge-beta|microsoft-edge)$",
+    "wmclassmatch": "3",
+}
+
+os.makedirs(os.path.dirname(p), exist_ok=True)
+with open(p, "w", encoding="utf-8") as f:
+    cfg.write(f, space_around_delimiters=False)
+PY
+}
+
+remove_kwin_rules() {
+    python3 - <<'PY'
+import os, configparser
+
+p = os.path.expanduser("~/.config/kwinrulesrc")
+if not os.path.exists(p):
+    raise SystemExit(0)
+
+cfg = configparser.RawConfigParser()
+cfg.optionxform = str
+cfg.read(p, encoding="utf-8")
+
+for rid in ["glass-blur-apps", "glass-blur-browsers"]:
+    if cfg.has_section(rid):
+        cfg.remove_section(rid)
+
+if cfg.has_section("General"):
+    order_key = "Order" if cfg.has_option("General", "Order") else "rules"
+    rules = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r and r not in ("glass-blur-apps", "glass-blur-browsers")]
+    cfg.set("General", order_key, ",".join(rules))
+    if order_key == "rules":
+        cfg.set("General", "count", str(len(rules)))
+
+with open(p, "w", encoding="utf-8") as f:
+    cfg.write(f, space_around_delimiters=False)
+PY
+}
+
+apply_firefox_css() {
+    local css_src="$ASSET_DIR/firefox-glass-userChrome.css"
+    [[ -f "$css_src" ]] || return 0
+    if [[ -d "$HOME/.mozilla/firefox" ]]; then
+        for prof in "$HOME/.mozilla/firefox"/*.default-release; do
+            [[ -d "$prof" ]] || continue
+            mkdir -p "$prof/chrome"
+            if [[ -f "$prof/chrome/userChrome.css" && ! -f "$prof/chrome/userChrome.css.pre-blur.bak" ]]; then
+                cp -a "$prof/chrome/userChrome.css" "$prof/chrome/userChrome.css.pre-blur.bak"
+            fi
+            cp -a "$css_src" "$prof/chrome/userChrome.css"
+        done
+    fi
+}
+
+restore_firefox_css() {
+    if [[ -d "$HOME/.mozilla/firefox" ]]; then
+        for prof in "$HOME/.mozilla/firefox"/*.default-release; do
+            [[ -d "$prof" ]] || continue
+            if [[ -f "$prof/chrome/userChrome.css.pre-blur.bak" ]]; then
+                mv -f "$prof/chrome/userChrome.css.pre-blur.bak" "$prof/chrome/userChrome.css"
+            fi
+        done
+    fi
+}
+
+install_from_copr() {
+    command -v dnf5 >/dev/null 2>&1 || return 1
+    if rpm_matches_kwin; then
+        echo "==> Better Blur DX (COPR) zaten güncel KWin ($(get_kwin_ver)) ile uyumlu kurulu."
+        return 0
+    fi
+    echo "==> Fedora COPR (infinality/kwin-effects-better-blur-dx) üzerinden kuruluyor..."
+    pkexec bash -c 'dnf5 copr enable -y infinality/kwin-effects-better-blur-dx && dnf5 install -y kwin-effects-better-blur-dx' || return 1
+    rpm_matches_kwin
+}
+
+build_from_source() {
+    echo "==> Better Blur DX kaynaktan ~/.local altına derleniyor..."
+    if ! command -v cmake >/dev/null 2>&1 || ! [[ -f /usr/include/kwin/effect/effect.h || -d /usr/lib64/cmake/KWin ]]; then
+        echo "HATA: Derleme bağımlılıkları eksik (cmake, kwin-devel, extra-cmake-modules, kf6-*-devel)." >&2
+        echo "Kurmak için: sudo dnf5 install -y git cmake extra-cmake-modules gcc-c++ kwin-devel kf6-kwindowsystem-devel kf6-kcmutils-devel kf6-kconfigwidgets-devel kf6-kcoreaddons-devel kf6-ki18n-devel kf6-kio-devel kf6-knotifications-devel kf6-kcrash-devel kf6-kglobalaccel-devel kf6-kguiaddons-devel kf6-kdeclarative-devel kdecoration-devel plasma-workspace-devel libplasma-devel qt6-qtbase-devel qt6-qtbase-private-devel libepoxy-devel wayland-devel libdrm-devel" >&2
+        return 1
+    fi
+    mkdir -p "$CACHE_DIR"
+    if [[ -d "$CACHE_DIR/src/.git" ]]; then
+        git -C "$CACHE_DIR/src" fetch --depth 1 origin main
+        git -C "$CACHE_DIR/src" reset --hard origin/main
+    else
+        rm -rf "$CACHE_DIR/src"
+        git clone --depth 1 "$UPSTREAM_REPO" "$CACHE_DIR/src"
+    fi
+    rm -rf "$CACHE_DIR/build"
+    cmake -S "$CACHE_DIR/src" -B "$CACHE_DIR/build" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
+        -DCMAKE_INSTALL_LIBDIR=lib
+    cmake --build "$CACHE_DIR/build" -j"$(nproc)"
+    cmake --install "$CACHE_DIR/build"
+}
+
+install_self_and_watcher() {
+    mkdir -p "$HOME/.local/bin" "$HOME/.local/share/glass-blur" "$SYSTEMD_USER_DIR" "$STATE_DIR"
+    if [[ "$SCRIPT_DIR/glass-blur" != "$HOME/.local/bin/glass-blur" ]]; then
+        install -m 755 "$SCRIPT_DIR/glass-blur" "$HOME/.local/bin/glass-blur"
+    fi
+    if [[ -f "$ASSET_DIR/firefox-glass-userChrome.css" && "$ASSET_DIR" != "$HOME/.local/share/glass-blur" ]]; then
+        cp -a "$ASSET_DIR/firefox-glass-userChrome.css" "$HOME/.local/share/glass-blur/"
+    fi
+    if [[ -d "$ASSET_DIR/systemd" ]]; then
+        cp -a "$ASSET_DIR/systemd/glass-blur-watch.path" "$SYSTEMD_USER_DIR/"
+        cp -a "$ASSET_DIR/systemd/glass-blur-watch.service" "$SYSTEMD_USER_DIR/"
+    fi
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl --user enable --now glass-blur-watch.path >/dev/null 2>&1 || true
+    systemctl --user enable glass-blur-watch.service >/dev/null 2>&1 || true
+}
+
+save_state() {
+    local mode="$1"
+    mkdir -p "$STATE_DIR"
+    get_kwin_full_ver > "$STATE_DIR/kwin-version"
+    echo "$mode" > "$STATE_DIR/install-mode"
+}
+
+cmd_kur() {
+    local force_mode="${1:-auto}"
+    local mode="copr"
+
+    if [[ "$force_mode" == "--kaynak" ]]; then
+        build_from_source
+        mode="source"
+    elif [[ "$force_mode" == "--copr" ]]; then
+        install_from_copr
+        mode="copr"
+    else
+        if install_from_copr; then
+            mode="copr"
+        else
+            echo "==> COPR mevcut KWin ($(get_kwin_ver)) ile eşleşmedi, kaynaktan derleme deneniyor..."
+            build_from_source
+            mode="source"
+        fi
+    fi
+
+    install_self_and_watcher
+    apply_kwin_config
+    apply_kwin_rules
+    apply_firefox_css
+    save_state "$mode"
+    reconfigure_kwin
+
+    echo "==> Glass Blur kuruldu (mod: $mode, KWin: $(get_kwin_full_ver))."
+    echo "    Not: Yeni kurulan eklentinin KWin tarafından yüklenmesi için etkilenmezse oturumu kapatıp açman yeterlidir."
+}
+
+cmd_kontrol() {
+    mkdir -p "$STATE_DIR"
+    local cur_full prev_full mode
+    cur_full="$(get_kwin_full_ver)"
+    prev_full="$(cat "$STATE_DIR/kwin-version" 2>/dev/null || true)"
+    mode="$(cat "$STATE_DIR/install-mode" 2>/dev/null || echo copr)"
+
+    # Hiç değişiklik yoksa ve eklenti uyumluysa sessizce çık
+    if [[ "$cur_full" == "$prev_full" ]]; then
+        if [[ "$mode" == "copr" ]] && rpm_matches_kwin; then
+            return 0
+        fi
+        if [[ "$mode" == "source" && -f "$USER_PLUGIN_SO" ]]; then
+            return 0
+        fi
+    fi
+
+    # KWin güncellendi!
+    if rpm_matches_kwin; then
+        apply_kwin_config
+        save_state "copr"
+        reconfigure_kwin
+        notify_user "KWin güncellendi ($cur_full)" "Better Blur DX uyumlu sürümle eşitlendi. Gerekirse oturumu yeniden başlat."
+        return 0
+    fi
+
+    # Kaynak derleme mümkünse şifresiz otomatik yeniden derle
+    if [[ -f /usr/include/kwin/effect/effect.h || -d /usr/lib64/cmake/KWin ]]; then
+        if build_from_source >/tmp/glass-blur-autobuild.log 2>&1; then
+            apply_kwin_config
+            save_state "source"
+            reconfigure_kwin
+            notify_user "KWin güncellendi ($cur_full)" "Better Blur DX yeni KWin sürümüne otomatik derlendi. Oturumu kapatıp açtığında aktif olur."
+            return 0
+        fi
+    fi
+
+    # Henüz uyumlu paket/derleme yoksa masaüstü bulanıklığını kaybetmemek için standart blur'a güvenli geçiş
+    restore_stock_blur
+    reconfigure_kwin blur
+    notify_user "KWin güncellendi ($cur_full)" "Better Blur DX yeni KWin sürümünü bekliyor; geçici olarak standart Blur açıldı. Yenilemek için: glass-blur guncelle" "critical"
+}
+
+cmd_guncelle() {
+    local kver
+    kver="$(get_kwin_ver)"
+    echo "==> KWin ($kver) için Better Blur DX güncelleniyor..."
+    if command -v dnf5 >/dev/null 2>&1 && rpm -q kwin-effects-better-blur-dx >/dev/null 2>&1; then
+        pkexec dnf5 upgrade -y --refresh kwin-effects-better-blur-dx || true
+    fi
+    if rpm_matches_kwin; then
+        rm -f "$USER_PLUGIN_SO"
+        apply_kwin_config
+        save_state "copr"
+        reconfigure_kwin
+        echo "==> COPR paketi KWin $kver ile eşleşti. Yeniden oturum açtığında yeni sürüm yüklenir."
+        return 0
+    fi
+    echo "==> COPR henüz KWin $kver için hazır değil; kaynaktan ~/.local altına derleniyor..."
+    build_from_source
+    apply_kwin_config
+    save_state "source"
+    reconfigure_kwin
+    echo "==> Kaynaktan KWin $kver için derlendi. Yeni sürüm için oturumu kapatıp aç."
+}
+
+cmd_kaldir() {
+    echo "==> Glass Blur kaldırılıyor ve standart KWin Blur'a dönülüyor..."
+    systemctl --user disable --now glass-blur-watch.path >/dev/null 2>&1 || true
+    systemctl --user disable glass-blur-watch.service >/dev/null 2>&1 || true
+    rm -f "$SYSTEMD_USER_DIR/glass-blur-watch.path" "$SYSTEMD_USER_DIR/glass-blur-watch.service"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+
+    remove_kwin_rules
+    restore_stock_blur
+    restore_firefox_css
+    rm -f "$USER_PLUGIN_SO" "$HOME/.local/lib/qt6/plugins/kwin/effects/configs/kwin_better_blur_dx_config.so"
+    rm -rf "$STATE_DIR"
+    reconfigure_kwin blur
+    echo "==> Tamamlandı. (İstersen RPM paketini de kaldırabilirsin: sudo dnf5 remove kwin-effects-better-blur-dx)"
+}
+
+cmd_durum() {
+    local kver kfull saved mode bbdx_en blur_en watch_st
+    kver="$(get_kwin_ver)"
+    kfull="$(get_kwin_full_ver)"
+    saved="$(cat "$STATE_DIR/kwin-version" 2>/dev/null || echo 'yok')"
+    mode="$(cat "$STATE_DIR/install-mode" 2>/dev/null || echo 'kurulu değil')"
+    bbdx_en="$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)"
+    blur_en="$(kreadconfig6 --file kwinrc --group Plugins --key blurEnabled 2>/dev/null || echo true)"
+    watch_st="$(systemctl --user is-active glass-blur-watch.path 2>/dev/null || echo inactive)"
+
+    echo "KWin sürümü            : $kfull"
+    echo "Kayıtlı sürüm          : $saved"
+    echo "Kurulum modu           : $mode"
+    if rpm -q kwin-effects-better-blur-dx >/dev/null 2>&1; then
+        echo "COPR RPM               : $(rpm -q kwin-effects-better-blur-dx) (ABI uyumu: $(rpm_matches_kwin && echo EVET || echo HAYIR))"
+    else
+        echo "COPR RPM               : kurulu değil"
+    fi
+    echo "Kullanıcı eklentisi    : $([[ -f "$USER_PLUGIN_SO" ]] && echo "$USER_PLUGIN_SO" || echo 'yok')"
+    echo "KWin efekti            : better_blur_dx=$bbdx_en | stock_blur=$blur_en"
+    local loaded_blur
+    loaded_blur="$(busctl --user get-property org.kde.KWin /Effects org.kde.kwin.Effects activeEffects 2>/dev/null | tr ' ' '\n' | grep -i blur | tr -d '"' | paste -sd, - || true)"
+    echo "Canlı yüklü blur       : ${loaded_blur:-bilinmiyor}"
+    echo "Otomatik izleyici      : $watch_st (PathChanged=/usr/bin/kwin_wayland)"
+}
+
+case "${1:-durum}" in
+    kur|install)      cmd_kur "${2:-auto}" ;;
+    kontrol|check)    cmd_kontrol ;;
+    guncelle|update)  cmd_guncelle ;;
+    kaldir|remove)    cmd_kaldir ;;
+    durum|status)     cmd_durum ;;
+    -h|--help|help)
+        cat <<EOF
+Glass Blur — İsteğe Bağlı Better Blur DX + QML/Tarayıcı Buzlu Cam Yöneticisi
+
+Kullanım:
+  glass-blur kur [--copr|--kaynak]   Eklentiyi, KWin kurallarını, Firefox cam barını ve izleyiciyi kurar
+  glass-blur durum                   KWin sürümü, eklenti uyumu ve izleyici durumunu gösterir
+  glass-blur kontrol                 KWin güncellemesi varsa otomatik eşitler (systemd çağırır)
+  glass-blur guncelle                KWin güncellemesi sonrası COPR veya kaynaktan yeniler
+  glass-blur kaldir                  Tüm Better Blur kurallarını temizler ve standart Blur'a döner
+EOF
+        ;;
+    *)
+        echo "Bilinmeyen komut: $1 (yardım için: glass-blur --help)" >&2
+        exit 1
+        ;;
+esac

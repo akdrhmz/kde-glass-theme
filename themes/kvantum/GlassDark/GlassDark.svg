@@ -146,7 +146,7 @@
 <rect width="4.0000005" x="328" y="-297.5" height="20.000002" style="fill:#fff" id="rect4583" transform="matrix(0,1,-1,0,0,0)"/>
 </g>
 <g style="stroke:none">
-<rect width="30" x="355" y="1170" height="30" style="fill:#1a1f26" id="dock-normal"/>
+<rect width="30" x="355" y="1170" height="30" style="fill:#1a1f26;fill-opacity:.58" id="dock-normal"/>
 <g style="fill:#1e1e1e">
 <rect width="5" x="399.5" y="1170" height="30" id="dock-focused-left"/>
 <rect width="5" x="-1167.5" y="407" height="30" id="dock-focused-top" transform="matrix(0,-1,1,0,0,0)"/>
@@ -177,7 +177,7 @@
 </g>
 <use width="450" x="0" y="0" height="1230" xlink:href="#slider-toggled-topright" id="slider-toggled-bottomright" transform="matrix(1,0,0,-1,0,1484.0002)"/>
 <g style="stroke:none;color:#000">
-<rect width="30" x="407" y="1170" height="30" style="fill:#1c2128" id="dock-focused"/>
+<rect width="30" x="407" y="1170" height="30" style="fill:#1c2128;fill-opacity:.64" id="dock-focused"/>
 <g id="radio-checked-focused" transform="translate(-2.498839,6.8025383e-4)">
 <ellipse cx="147.99884" cy="207.99933" rx="7.9999995" ry="8" style="fill:#e5966a" id="use3861"/>
 <ellipse cx="147.99884" cy="207.99933" rx="2.5000014" ry="2.5" style="fill:#1a1f26;stroke-width:1.274" id="path7236"/>
@@ -192,15 +192,15 @@
 </g>
 </g>
 <g style="stroke:none" id="button-normal-left" transform="matrix(0.8,0,0,0.98461538,-14,-28.001575)">
-<path style="fill:#222831;fill-rule:evenodd" id="path4266" d="m 28.75,81.2514 0,-32.4998 -7.5,0 0,32.5 z"/>
+<path style="fill:#222831;fill-opacity:.72;fill-rule:evenodd" id="path4266" d="m 28.75,81.2514 0,-32.4998 -7.5,0 0,32.5 z"/>
 <path style="font-family:Sans;fill:#14181e;text-align:start;line-height:normal;color:#000;text-indent:0;text-transform:none" id="path4268" d="m 21.25,48.7516 0,32.5 2.5,0 0,-32.5 z"/>
 </g>
 <g style="stroke:none" id="button-normal-topleft" transform="matrix(0.8,0,0,0.8,-14,-19.00128)">
-<path style="fill:#222831;fill-rule:evenodd" id="path4272" d="m 28.75,41.2516 c -4.125,-5.1e-05 -7.50003,3.37497 -7.5,7.5 h 7.5 z "/>
+<path style="fill:#222831;fill-opacity:.72;fill-rule:evenodd" id="path4272" d="m 28.75,41.2516 c -4.125,-5.1e-05 -7.50003,3.37497 -7.5,7.5 h 7.5 z "/>
 <path style="font-family:Sans;fill:#14181e;text-align:start;line-height:normal;color:#000;text-indent:0;text-transform:none" id="path4274" d="m 28.75,41.2516 c -4.125,-5.1e-05 -7.50003,3.37497 -7.5,7.5 h 2.5 c 0,-3.125 1.875,-5 5,-5 z "/>
 </g>
 <g style="stroke:none">
-<path style="fill:#222831;fill-rule:evenodd" id="button-normal" d="M 9,20 9,52 41,52 41,20 9,20 Z"/>
+<path style="fill:#222831;fill-opacity:.72;fill-rule:evenodd" id="button-normal" d="M 9,20 9,52 41,52 41,20 9,20 Z"/>
 <rect width="5" x="825" y="-330" height="5" style="fill:#181c22" id="menubar-normal-bottomright" transform="matrix(0,1,-1,0,0,0)"/>
 <g style="fill-rule:evenodd" id="menuitem-tearoff-focused" transform="translate(101.5,154.5)">
 <rect width="7" x="686.5" y="-229.5" height="9" style="opacity:0;fill:#141414" id="rect7888" transform="matrix(0,1,-1,0,0,0)"/>
@@ -426,7 +426,7 @@
 <rect width="10" x="285" y="72.5" height="10" id="expand-lineedit-normal"/>
 </g>
 <path style="fill:#e5966a" id="button-pressed" d="m 129,52 0,-32 -32,0 0,32 32,0 z"/>
-<path style="fill:#2c3440" id="button-focused" d="m 53,20 0,32 32,0 0,-32 -32,0 z"/>
+<path style="fill:#2c3440;fill-opacity:.82" id="button-focused" d="m 53,20 0,32 32,0 0,-32 -32,0 z"/>
 <g style="fill:#e5966a">
 <path id="progress-pattern-normal-left" d="m 17.5,140.0003 0,32.4998 -7.5,0 0,-32.5 z"/>
 <path id="progress-pattern-normal-bottomleft" d="m 17.5,180.0001 c -4,0 -7.5,-3.5 -7.5,-7.5 h 7.5 z "/>
@@ -446,11 +446,11 @@
 <use width="100%" x="0" y="0" height="100%" xlink:href="#button-normal-topleft" id="button-normal-bottomleft" transform="matrix(0,-1,1,0,-11,61)"/>
 <use width="100%" x="0" y="0" height="100%" xlink:href="#button-normal-topleft" id="button-normal-bottomright" transform="matrix(-1,0,0,-1,50,72)"/>
 <g style="stroke:none" id="button-focused-left" transform="matrix(0.8,0,0,0.98461538,30,-28.001575)">
-<path style="fill:#2c3440;fill-rule:evenodd" id="path5064" d="m 28.75,81.2514 0,-32.4998 -7.5,0 0,32.5 z"/>
+<path style="fill:#2c3440;fill-opacity:.82;fill-rule:evenodd" id="path5064" d="m 28.75,81.2514 0,-32.4998 -7.5,0 0,32.5 z"/>
 <path style="font-family:Sans;fill:#161a20;text-align:start;line-height:normal;color:#000;text-indent:0;text-transform:none" id="path5066" d="m 21.25,48.7516 0,32.5 2.5,0 0,-32.5 z"/>
 </g>
 <g style="stroke:none" id="button-focused-topleft" transform="matrix(0.8,0,0,0.8,30,-19.00128)">
-<path style="fill:#2c3440;fill-rule:evenodd" id="path5070" d="m 28.75,41.2516 c -4.125,-5.1e-05 -7.50003,3.37497 -7.5,7.5 h 7.5 z "/>
+<path style="fill:#2c3440;fill-opacity:.82;fill-rule:evenodd" id="path5070" d="m 28.75,41.2516 c -4.125,-5.1e-05 -7.50003,3.37497 -7.5,7.5 h 7.5 z "/>
 <path style="font-family:Sans;fill:#161a20;text-align:start;line-height:normal;color:#000;text-indent:0;text-transform:none" id="path5072" d="m 28.75,41.2516 c -4.125,-5.1e-05 -7.50003,3.37497 -7.5,7.5 h 2.5 c 0,-3.125 1.875,-5 5,-5 z "/>
 </g>
 <use width="100%" x="0" y="0" height="100%" xlink:href="#button-focused-left" id="button-focused-right" transform="matrix(-1,0,0,1,138,9.837693e-5)"/>
@@ -481,9 +481,9 @@
 <use width="100%" x="0" y="0" height="100%" xlink:href="#button-toggled-topleft" id="button-toggled-bottomright" transform="matrix(-1,0,0,-1,313.5002,72)"/>
 <use width="100%" x="0" y="0" height="100%" xlink:href="#button-toggled-topleft" id="button-toggled-topright" transform="matrix(-1,0,0,1,314.0002,0)"/>
 <g style="stroke:none">
-<path style="fill:#1c2128;fill-rule:evenodd" id="tabframe-normal" d="m 285.5,883.5 0,32 32,0 0,-32 -32,0 z"/>
+<path style="fill:#1c2128;fill-opacity:.58;fill-rule:evenodd" id="tabframe-normal" d="m 285.5,883.5 0,32 32,0 0,-32 -32,0 z"/>
 <g id="tabframe-normal-left" transform="matrix(0.8,0,0,0.98461538,264.5002,835.49842)">
-<path style="fill:#1c2128;fill-rule:evenodd" id="path5181" d="m 26.25,81.2514 0,-32.4998 -5,0 0,32.5 z"/>
+<path style="fill:#1c2128;fill-opacity:.58;fill-rule:evenodd" id="path5181" d="m 26.25,81.2514 0,-32.4998 -5,0 0,32.5 z"/>
 <path style="font-family:Sans;fill:#14181e;text-align:start;line-height:normal;color:#000;text-indent:0;text-transform:none" id="path5183" d="m 21.25,48.7516 0,32.5 1.2497,0 0,-32.5 z "/>
 </g>
 </g>
@@ -624,7 +624,7 @@
 <rect width="18" x="265" y="970" height="18" style="stroke-linejoin:round;fill-opacity:0;stroke-linecap:square;stroke-width:1.3" id="rect4968"/>
 <path style="text-align:start;shape-rendering:auto;mix-blend-mode:normal;color-interpolation-filters:linearRGB;isolation:auto;white-space:normal;font-family:sans-serif;text-decoration-line:none;fill:#fff;solid-opacity:1;image-rendering:auto;text-decoration-style:solid;fill-opacity:.431;text-rendering:auto;solid-color:#000000;line-height:normal;text-decoration-color:#000000;color:#000;stroke-linecap:round;text-transform:none;stroke-width:3;color-rendering:auto;text-indent:0;color-interpolation:sRGB" id="path5553" d="m 268.7501,972 a 1.74961,1.74961 0 0,0 -1.21879,3.00483 l 3.9958,3.9935 -3.9958,3.9958 a 1.74961,1.74961 0 1,0 2.47403,2.47403 l 3.9958,-3.9958 3.9935,3.9958 a 1.74961,1.74961 0 1,0 2.47403,-2.47403 l -3.9935,-3.9958 3.9935,-3.9935 a 1.74961,1.74961 0 0,0 -1.21879,-3.00483 1.74961,1.74961 0 0,0 -1.25524,0.5308 l -3.9935,3.9935 -3.9958,-3.9935 a 1.74961,1.74961 0 0,0 -1.25524,-0.5308 z "/>
 </g>
-<path style="fill:#2c3440" id="lineedit-normal" d="m 321.5,76.5 0,32 32,0 0,-32 -32,0 z"/>
+<path style="fill:#2c3440;fill-opacity:.82" id="lineedit-normal" d="m 321.5,76.5 0,32 32,0 0,-32 -32,0 z"/>
 </g>
 <use width="100%" x="0" y="0" height="100%" xlink:href="#button-focused-left" id="lineedit-normal-left" transform="translate(268.5,56.5)"/>
 <use width="100%" x="0" y="0" height="100%" xlink:href="#button-focused-topleft" id="lineedit-normal-topleft" transform="translate(268.5,56.5)"/>

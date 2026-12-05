@@ -1,0 +1,38 @@
+# Opsiyonel Modül: Glass Better Blur DX (`better-blur`)
+
+Bu modül **tamamen isteğe bağlıdır** — varsayılan `./kur.sh` veya `./kur.sh --hepsi` ile kurulmaz.
+
+KDE Plasma 6'da **Dolphin, Konsole, Kate, Ark** gibi klasik Qt Widgets uygulamaları Kvantum üzerinden doğrudan buzlu cam olur; ancak **Sistem Ayarları, Keşfet, Sistem Gözlemcisi, Bilgi Merkezi, Elisa** gibi QML/Kirigami uygulamaları, **KCalc**'ın stil uygulanmış ekranı ve **Firefox / Edge** tarayıcıları standart KWin bulanıklaştırmasını kullanmaz.
+
+Bu modül **`kwin-effects-better-blur-dx`** + güvenli KWin pencere kurallarıyla bu uygulamaları da görsel kaliteyi bozmadan buzlu cama kavuşturur ve **KWin güncellendiğinde otomatik kontrol/yenileme** sağlar.
+
+## Kurulum (Seçimli)
+
+```bash
+./kur.sh --blur
+# veya doğrudan:
+./extras/better-blur/glass-blur kur
+```
+
+## Yönetim Komutları
+
+| Komut | Ne Yapar? |
+| :--- | :--- |
+| `glass-blur kur` | Better Blur DX (COPR, gerekirse kaynak derleme), KWin kuralları, Firefox cam üst barı ve systemd KWin izleyiciyi kurar |
+| `glass-blur durum` | KWin sürümü, eklenti ABI uyumu ve izleyici durumunu gösterir |
+| `glass-blur guncelle` | KWin güncellendiğinde eklentiyi COPR veya kaynaktan yeniler |
+| `glass-blur kaldir` | Tüm kuralları, izleyiciyi ve Firefox CSS ekini temizleyip standart KWin Blur'a döner |
+
+## Kapsanan ve Hariç Tutulan Uygulamalar
+
+- **Sistem uygulamaları (aktif `%88`, pasif `%84` + force blur):** Sistem Ayarları (`systemsettings`), Keşfet (`org.kde.discover`), Sistem Gözlemcisi (`org.kde.plasma-systemmonitor`), Bilgi Merkezi (`org.kde.kinfocenter`), Hoş Geldiniz (`org.kde.plasma-welcome`), Elisa (`org.kde.elisa`), KCalc (`org.kde.kcalc`).
+- **Tarayıcılar (aktif `%94`, pasif `%88` + force blur):** Firefox (+ yarı saydam cam üst sekme/adres çubuğu) ve Microsoft Edge Beta — web sayfaları ve videolar bozulmadan hafif cam hissi verir.
+- **Kvantum'a bırakılanlar (çifte saydamlık yok):** Dolphin, Konsole, Kate, Ark, Partition Manager.
+- **Hariç tutulanlar (görüntü bozulmasın diye):** Haruna, Gwenview, Okular, Spectacle.
+
+## KWin Güncelleme Otomasyonu
+
+`glass-blur-watch.path` (`/usr/bin/kwin_wayland` dosyasını izler) + `glass-blur-watch.service` oturum servisi arka planda çalışır:
+- KWin güncellendiğinde yeni sürüm ile `kwin-effects-better-blur-dx` uyumluysa otomatik eşitler ve bildirim verir.
+- Derleme başlıkları (`kwin-devel`) kuruluysa ve COPR geride kaldıysa `~/.local` altına **şifresiz otomatik yeniden derler**.
+- Henüz yeni sürüm hazır değilse masaüstünde blur tamamen kaybolmasın diye **geçici olarak standart KWin Blur'a güvenli dönüş** yapar ve seni bildirimle uyarır.

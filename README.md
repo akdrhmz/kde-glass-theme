@@ -25,7 +25,8 @@ cd kde-glass-theme
 | `./kur.sh --deps` | RPM paketleri (`kvantum`, `cava`, `qt6-qtwebsockets-devel`, `jetbrains-mono-fonts-all`, `haruna`), **AppGrid Launcher** (`scujas/plasma-applet-appgrid` COPR), **Fluent Orange** simgeler, **Bibata Modern** imleçler, Flatpak tema uzantıları ve Türkçe **Fancy Tasks NG** kurar |
 | `./kur.sh --panel` | Mevcut alt panelin yerine yüzen cam alt paneli (`AppGrid` + `Kurve Görselleştirici` + `Fancy Tasks NG` + `Ev Klasörü` + `Sistem Tepsisi` + `Saat`) ve sağ üst **Anurati Türkçe Saat** düzenini otomatik uygular |
 | `./kur.sh --login` | `Plasma Login` giriş ekranı duvar kağıdını duvar kağıdınla eşitler |
-| `./kur.sh --hepsi` | Yukarıdakilerin **tümünü** tek seferde kurar |
+| `./kur.sh --blur` | *(İsteğe bağlı)* **Better Blur DX** + Sistem Ayarları/Keşfet/KCalc/Firefox/Edge buzlu camı ve otomatik KWin güncelleme izleyicisi (`glass-blur`) |
+| `./kur.sh --hepsi` | Ana paketin **tümünü** tek seferde kurar (`--blur` isteğe bağlıdır; birlikte kurmak için `./kur.sh --hepsi --blur`) |
 
 ---
 

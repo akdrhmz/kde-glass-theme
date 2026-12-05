@@ -1,0 +1,9 @@
+[Unit]
+Description=Glass Blur — KWin Güncelleme İzleyici
+
+[Path]
+PathChanged=/usr/bin/kwin_wayland
+Unit=glass-blur-watch.service
+
+[Install]
+WantedBy=default.target

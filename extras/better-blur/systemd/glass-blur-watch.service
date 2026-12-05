@@ -1,0 +1,10 @@
+[Unit]
+Description=Glass Blur — KWin Sürüm Kontrol ve Otomatik Yenileme
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/glass-blur kontrol
+
+[Install]
+WantedBy=graphical-session.target

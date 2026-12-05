@@ -5,6 +5,7 @@ REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DEPS=false
 INSTALL_PANEL=false
 INSTALL_LOGIN=false
+INSTALL_BLUR=false
 INIT_MODE="koyu"
 
 while [[ $# -gt 0 ]]; do
@@ -12,6 +13,7 @@ while [[ $# -gt 0 ]]; do
         --deps|--tam) INSTALL_DEPS=true; shift ;;
         --panel) INSTALL_PANEL=true; shift ;;
         --login) INSTALL_LOGIN=true; shift ;;
+        --blur) INSTALL_BLUR=true; shift ;;
         --hepsi|--all) INSTALL_DEPS=true; INSTALL_PANEL=true; INSTALL_LOGIN=true; shift ;;
         --mod) INIT_MODE="${2:-koyu}"; shift 2 ;;
         -h|--help)
@@ -26,7 +28,8 @@ Kullanım:
   ./kur.sh --panel             Yüzen cam alt paneli (AppGrid + Görselleştirici + FancyTasksNG +
                                Ev Klasörü + Tepsi + Saat) ve sağ üst Anurati saati otomatik dizer
   ./kur.sh --login             Plasma Login giriş ekranı duvar kağıdını ayarlar (sudo/pkexec)
-  ./kur.sh --hepsi             Yukarıdakilerin TÜMÜNÜ tek seferde kurar (yeni/iş bilgisayarı için)
+  ./kur.sh --blur              (İsteğe bağlı) Better Blur DX + QML sistem uygulamaları/Firefox/Edge camı + KWin güncelleme izleyicisi
+  ./kur.sh --hepsi             Ana paketin TÜMÜNÜ tek seferde kurar (--blur dahil değildir; istersen --hepsi --blur kullan)
   ./kur.sh --mod koyu|acik|alacakaranlik
 EOF
             exit 0
@@ -210,6 +213,11 @@ if $INSTALL_PANEL; then
 else
     echo "==> 8/8 Plasma yeniden başlatılıyor..."
     systemctl --user restart plasma-plasmashell.service || true
+fi
+
+if $INSTALL_BLUR && [[ -x "$REPO_DIR/extras/better-blur/glass-blur" ]]; then
+    echo "==> Opsiyonel Better Blur DX + QML/Tarayıcı camı kuruluyor..."
+    "$REPO_DIR/extras/better-blur/glass-blur" kur
 fi
 
 echo "==> Kurulum tamamlandı! (Tema değiştirmek için: tema-degistir koyu|acik|alacakaranlik)"
