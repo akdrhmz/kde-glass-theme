@@ -84,8 +84,17 @@ QtObject {
         if (!raw) return "";
         return raw
             .replace(/\s*[-–—|]\s*(?:YouTube(?:\s+Music)?|SoundCloud|Spotify|Vimeo|Dailymotion)\s*$/i, "")
-            .replace(/\s*[\(\[](?:official\s*(?:music\s*)?video|official\s*audio|lyric(?:s)?\s*video|lyrics?|hd|4k|hq|mv|remastered|live|audio|video|klip|resmi\s*klip|feat\.?[^\)\]]*)[\)\]]/gi, "")
+            .replace(/\s*[\(\[【](?:off?ic(?:i)?al|lyric|sözler|klip|video|audio|hd|4k|hq|mv|remaster|live|canlı|orijinal|full|prod\.?|feat\.?|ft\.?|\d{4})[^\)\]】]*[\)\]】]/gi, "")
             .replace(/\s*\|\s*.*$/, "")
+            .replace(/#\S+/g, "")
+            .replace(/\s+/g, " ")
+            .trim();
+    }
+
+    function stripAllBrackets(raw) {
+        if (!raw) return "";
+        return cleanQueryText(raw)
+            .replace(/\s*[\(\[【][^\)\]】]*[\)\]】]/g, "")
             .replace(/\s+/g, " ")
             .trim();
     }
@@ -217,14 +226,29 @@ QtObject {
         lyricsStatus = "Şarkı sözleri aranıyor…";
 
         const queries = [];
-        if (cleanArtist && !cleanTitle.toLowerCase().includes(cleanArtist.toLowerCase())) {
-            queries.push(cleanArtist + " " + cleanTitle);
+        function addQ(val) {
+            const v = (val || "").trim();
+            if (v.length >= 2 && queries.indexOf(v) === -1) queries.push(v);
         }
-        queries.push(cleanTitle);
-        if (cleanTitle.indexOf(" - ") > 0) {
-            const parts = cleanTitle.split(" - ");
-            const joined = parts[0].trim() + " " + parts.slice(1).join(" ").trim();
-            if (queries.indexOf(joined) === -1) queries.push(joined);
+
+        const bareTitle = stripAllBrackets(trackTitle);
+        const bareArtist = stripAllBrackets(trackArtist);
+
+        if (cleanArtist && !cleanTitle.toLowerCase().includes(cleanArtist.toLowerCase())) {
+            addQ(cleanArtist + " " + cleanTitle);
+        }
+        addQ(cleanTitle);
+        if (bareTitle !== cleanTitle) {
+            if (bareArtist && !bareTitle.toLowerCase().includes(bareArtist.toLowerCase())) {
+                addQ(bareArtist + " " + bareTitle);
+            }
+            addQ(bareTitle);
+        }
+        // Handle "Artist - Song" (with any dash variant)
+        const dashSplit = bareTitle.split(/\s+[-–—]\s+/);
+        if (dashSplit.length >= 2) {
+            addQ(dashSplit[0].trim() + " " + dashSplit[1].trim());
+            addQ(dashSplit[1].trim());
         }
         runLyricsQueue(queries, 0, key);
     }
