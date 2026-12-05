@@ -15,7 +15,7 @@ if [[ ! -f "$ASSET_DIR/firefox-glass-userChrome.css" && -d "$HOME/.local/share/g
     ASSET_DIR="$HOME/.local/share/glass-blur"
 fi
 
-WINDOW_CLASSES=$'systemsettings\norg.kde.discover\nplasma-discover\norg.kde.plasma-systemmonitor\nplasma-systemmonitor\norg.kde.kinfocenter\nkinfocenter\norg.kde.plasma-welcome\nplasma-welcome\norg.kde.elisa\nelisa\norg.kde.kcalc\nkcalc\norg.mozilla.firefox\nfirefox\nmicrosoft-edge-beta\nmicrosoft-edge'
+WINDOW_CLASSES=$'systemsettings\norg.kde.kcmshell6\nkcmshell6\norg.kde.discover\nplasma-discover\norg.kde.plasma-systemmonitor\nplasma-systemmonitor\norg.kde.kinfocenter\nkinfocenter\norg.kde.plasma-welcome\nplasma-welcome\norg.kde.elisa\nelisa\norg.kde.kcalc\nkcalc\norg.mozilla.firefox\nfirefox\nmicrosoft-edge-beta\nmicrosoft-edge'
 
 notify_user() {
     local title="$1"
@@ -124,7 +124,7 @@ cfg["glass-blur-apps"] = {
     "opacityinactive": "84",
     "opacityinactiverule": "2",
     "types": "1",
-    "wmclass": r"^(systemsettings|org\.kde\.discover|plasma-discover|org\.kde\.plasma-systemmonitor|plasma-systemmonitor|org\.kde\.kinfocenter|kinfocenter|org\.kde\.plasma-welcome|plasma-welcome|org\.kde\.elisa|elisa|org\.kde\.kcalc|kcalc)$",
+    "wmclass": r"^(systemsettings|org\.kde\.kcmshell6|kcmshell6|org\.kde\.discover|plasma-discover|org\.kde\.plasma-systemmonitor|plasma-systemmonitor|org\.kde\.kinfocenter|kinfocenter|org\.kde\.plasma-welcome|plasma-welcome|org\.kde\.elisa|elisa|org\.kde\.kcalc|kcalc)$",
     "wmclassmatch": "3",
 }
 
