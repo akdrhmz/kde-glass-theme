@@ -1,0 +1,16 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "kadir"
+            }
+        ],
+        "Category": "Plasma Theme",
+        "Description": "Yari seffaf acik buzlu cam Plasma temasi (Breeze Light tabanli)",
+        "Id": "glass-light",
+        "License": "GPLv2+",
+        "Name": "Glass Light",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "5.0"
+}

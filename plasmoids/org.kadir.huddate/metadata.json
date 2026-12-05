@@ -1,0 +1,19 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "org.kadir.huddate",
+        "Name": "HUD Tarih",
+        "Description": "Dekoratif buyuk gun adi ve tarih",
+        "Icon": "preferences-desktop-font",
+        "Category": "Date and Time",
+        "License": "MIT",
+        "Version": "1.0",
+        "Authors": [
+            {
+                "Name": "kadir"
+            }
+        ]
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

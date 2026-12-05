@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="160" viewBox="0 0 260 160">
+  <rect id="hint-stretch-borders" x="0" y="0" width="2" height="2" fill="#4e9a06"/>
+  <g id="decoration-topleft">
+    <path d="M 10,22 A 12,12 0 0 1 22,10 L 22,40 L 10,40 Z" fill="#14181e" fill-opacity="0.68"/>
+  </g>
+  <rect id="decoration-top" x="22" y="10" width="40" height="30" fill="#14181e" fill-opacity="0.68"/>
+  <g id="decoration-topright">
+    <path d="M 62,10 A 12,12 0 0 1 74,22 L 74,40 L 62,40 Z" fill="#14181e" fill-opacity="0.68"/>
+  </g>
+  <rect id="decoration-left" x="10" y="40" width="12" height="20" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-center" x="22" y="40" width="40" height="20" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-right" x="62" y="40" width="12" height="20" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-bottomleft" x="10" y="60" width="12" height="12" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-bottom" x="22" y="60" width="40" height="12" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-bottomright" x="62" y="60" width="12" height="12" fill="#14181e" fill-opacity="0.68"/>
+  <g id="decoration-inactive-topleft">
+    <path d="M 90,22 A 12,12 0 0 1 102,10 L 102,40 L 90,40 Z" fill="#14181e" fill-opacity="0.68"/>
+  </g>
+  <rect id="decoration-inactive-top" x="102" y="10" width="40" height="30" fill="#14181e" fill-opacity="0.68"/>
+  <g id="decoration-inactive-topright">
+    <path d="M 142,10 A 12,12 0 0 1 154,22 L 154,40 L 142,40 Z" fill="#14181e" fill-opacity="0.68"/>
+  </g>
+  <rect id="decoration-inactive-left" x="90" y="40" width="12" height="20" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-inactive-center" x="102" y="40" width="40" height="20" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-inactive-right" x="142" y="40" width="12" height="20" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-inactive-bottomleft" x="90" y="60" width="12" height="12" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-inactive-bottom" x="102" y="60" width="40" height="12" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-inactive-bottomright" x="142" y="60" width="12" height="12" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-topleft" x="170" y="10" width="4" height="28" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-top" x="174" y="10" width="40" height="28" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-topright" x="214" y="10" width="4" height="28" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-left" x="170" y="38" width="4" height="10" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-center" x="174" y="38" width="40" height="10" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-right" x="214" y="38" width="4" height="10" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-bottomleft" x="170" y="48" width="4" height="4" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-bottom" x="174" y="48" width="40" height="4" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-bottomright" x="214" y="48" width="4" height="4" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-topleft" x="170" y="70" width="4" height="28" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-top" x="174" y="70" width="40" height="28" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-topright" x="214" y="70" width="4" height="28" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-left" x="170" y="98" width="4" height="10" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-center" x="174" y="98" width="40" height="10" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-right" x="214" y="98" width="4" height="10" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-bottomleft" x="170" y="108" width="4" height="4" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-bottom" x="174" y="108" width="40" height="4" fill="#14181e" fill-opacity="0.68"/>
+  <rect id="decoration-maximized-inactive-bottomright" x="214" y="108" width="4" height="4" fill="#14181e" fill-opacity="0.68"/>
+  <!-- Mask for crisp rounded top corners -->
+  <path id="mask-topleft" d="M 10,102 A 12,12 0 0 1 22,90 L 22,120 L 10,120 Z" fill="#000000"/>
+  <rect id="mask-top" x="22" y="90" width="40" height="30" fill="#000000"/>
+  <path id="mask-topright" d="M 62,90 A 12,12 0 0 1 74,102 L 74,120 L 62,120 Z" fill="#000000"/>
+  <rect id="mask-left" x="10" y="120" width="12" height="20" fill="#000000"/>
+  <rect id="mask-center" x="22" y="120" width="40" height="20" fill="#000000"/>
+  <rect id="mask-right" x="62" y="120" width="12" height="20" fill="#000000"/>
+  <rect id="mask-bottomleft" x="10" y="140" width="12" height="12" fill="#000000"/>
+  <rect id="mask-bottom" x="22" y="140" width="40" height="12" fill="#000000"/>
+  <rect id="mask-bottomright" x="62" y="140" width="12" height="12" fill="#000000"/>
+</svg>

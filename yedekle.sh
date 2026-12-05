@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+echo "==> Sistemdeki güncel Glass tema ve plasmoid dosyaları depoya aktarılıyor..."
+cp -a "$HOME/.local/share/color-schemes/GlassDark.colors" "$REPO_DIR/themes/color-schemes/"
+cp -a "$HOME/.local/share/color-schemes/GlassLight.colors" "$REPO_DIR/themes/color-schemes/"
+rm -rf "$REPO_DIR/themes/plasma/glass-dark" "$REPO_DIR/themes/plasma/glass-light"
+cp -a "$HOME/.local/share/plasma/desktoptheme/glass-dark" "$REPO_DIR/themes/plasma/"
+cp -a "$HOME/.local/share/plasma/desktoptheme/glass-light" "$REPO_DIR/themes/plasma/"
+rm -rf "$REPO_DIR/themes/kvantum/Glass" "$REPO_DIR/themes/kvantum/GlassLight" "$REPO_DIR/themes/kvantum/GlassDark"
+cp -a "$HOME/.local/share/Kvantum/Glass" "$REPO_DIR/themes/kvantum/"
+cp -a "$HOME/.local/share/Kvantum/GlassLight" "$REPO_DIR/themes/kvantum/"
+cp -a "$HOME/.local/share/Kvantum/GlassDark" "$REPO_DIR/themes/kvantum/"
+rm -rf "$REPO_DIR/themes/aurorae/GlassDark" "$REPO_DIR/themes/aurorae/GlassLight"
+cp -a "$HOME/.local/share/aurorae/themes/GlassDark" "$REPO_DIR/themes/aurorae/"
+cp -a "$HOME/.local/share/aurorae/themes/GlassLight" "$REPO_DIR/themes/aurorae/"
+for d in org.kadir.glassdark.desktop org.kadir.glasslight.desktop org.kadir.glasstwilight.desktop; do
+    rm -rf "$REPO_DIR/themes/look-and-feel/$d"
+    cp -a "$HOME/.local/share/plasma/look-and-feel/$d" "$REPO_DIR/themes/look-and-feel/"
+done
+cp -a "$HOME/.local/share/konsole"/Glass*.{profile,colorscheme} "$REPO_DIR/themes/konsole/"
+rm -rf "$REPO_DIR/plasmoids/luisbocanegra.audio.visualizer"
+cp -a "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer" "$REPO_DIR/plasmoids/"
+cp -a "$HOME/.local/bin/tema-degistir" "$REPO_DIR/bin/tema-degistir"
+cp -a "$HOME/.local/share/applications/tema-degistir.desktop" "$REPO_DIR/bin/tema-degistir.desktop"
+
+echo "==> Yedekleme tamamlandı! Değişiklikleri görmek için: git status"

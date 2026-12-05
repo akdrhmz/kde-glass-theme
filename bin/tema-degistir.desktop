@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Tema Değiştir (Glass Koyu / Açık)
+Name[en]=Switch Theme (Glass Dark / Light)
+Comment=Glass Dark ve Glass Light buzlu cam temaları arasında tek tıkla geçiş yapar
+Exec=/home/kadir/.local/bin/tema-degistir toggle
+Icon=preferences-desktop-theme
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=tema;theme;dark;light;koyu;acik;glass;

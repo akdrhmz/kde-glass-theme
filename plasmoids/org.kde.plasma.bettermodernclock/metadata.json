@@ -1,0 +1,26 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "ProRick2358Y"
+            },
+            {
+                "Name": "v'Karas"
+            },
+            {
+                "Name": "Prayag Jain"
+            }
+        ],
+        "Category": "Date and Time",
+        "Description": "A Better Modern Clock with adaptive font size based on the tile size.",
+        "Icon": "clock",
+        "Id": "org.kde.plasma.bettermodernclock",
+        "License": "GPLv3",
+        "Name": "Better Modern Clock",
+        "Version": "3.2.0",
+        "Website": "https://github.com/ProRick2358Y/kde_modernclock"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": "org.kde.plasma.time,org.kde.plasma.date",
+    "KPackageStructure": "Plasma/Applet"
+}

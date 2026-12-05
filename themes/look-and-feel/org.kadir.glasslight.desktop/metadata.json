@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "kadir"
+            }
+        ],
+        "Category": "Global Themes (Plasma)",
+        "Description": "Açık inci buzlu cam alt panel ve açık buzlu cam pencereler (sıcak şeftali vurgulu)",
+        "Description[tr]": "Açık inci buzlu cam alt panel ve açık buzlu cam pencereler (sıcak şeftali vurgulu)",
+        "Id": "org.kadir.glasslight.desktop",
+        "License": "GPLv3",
+        "Name": "Glass Light",
+        "Name[tr]": "Glass Açık",
+        "ServiceTypes": [
+            "Plasma/LookAndFeel"
+        ],
+        "Version": "1.1"
+    }
+}

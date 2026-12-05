@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MODE="${1:-toggle}"
+CUR_LNF="$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage 2>/dev/null || true)"
+
+if [[ "$MODE" == "toggle" || "$MODE" == "degistir" || "$MODE" == "değiştir" ]]; then
+    case "$CUR_LNF" in
+        *glassdark*) MODE="acik" ;;
+        *glasslight*) MODE="alacakaranlik" ;;
+        *) MODE="koyu" ;;
+    esac
+fi
+
+case "$MODE" in
+    koyu|dark|glass-dark|GlassDark)
+        LABEL="Glass Koyu (Koyu Cam Panel + Koyu Cam Uygulamalar)"
+        WIDGET_STYLE="kvantum-dark"
+        COLOR_SCHEME="GlassDark"
+        ACCENT="#e5966a"
+        ICON_THEME="Fluent-orange-dark"
+        PLASMA_THEME="glass-dark"
+        AURORAE="__aurorae__svg__GlassDark"
+        CURSOR="Bibata-Modern-Classic"
+        KONSOLE_PROFILE="GlassDark.profile"
+        LNF="org.kadir.glassdark.desktop"
+        GTK_PREFER_DARK="1"
+        GTK_THEME_NAME="Breeze-Dark"
+        FLATPAK_GTK="Breeze:dark"
+        FLATPAK_QT="kvantum-dark"
+        GSET_SCHEME="prefer-dark"
+        ;;
+    acik|açık|light|glass-light|GlassLight)
+        LABEL="Glass Açık (Açık Cam Panel + Açık Cam Uygulamalar)"
+        WIDGET_STYLE="kvantum"
+        COLOR_SCHEME="GlassLight"
+        ACCENT="#d47a4a"
+        ICON_THEME="Fluent-orange-light"
+        PLASMA_THEME="glass-light"
+        AURORAE="__aurorae__svg__GlassLight"
+        CURSOR="Bibata-Modern-Ice"
+        KONSOLE_PROFILE="GlassLight.profile"
+        LNF="org.kadir.glasslight.desktop"
+        GTK_PREFER_DARK="0"
+        GTK_THEME_NAME="Breeze"
+        FLATPAK_GTK="Breeze"
+        FLATPAK_QT="kvantum"
+        GSET_SCHEME="prefer-light"
+        ;;
+    alacakaranlik|alacakaranlık|twilight|karma|windows|glass-twilight)
+        LABEL="Glass Alacakaranlık (Koyu Cam Panel + Açık Cam Uygulamalar)"
+        WIDGET_STYLE="kvantum"
+        COLOR_SCHEME="GlassLight"
+        ACCENT="#d47a4a"
+        ICON_THEME="Fluent-orange-light"
+        PLASMA_THEME="glass-dark"
+        AURORAE="__aurorae__svg__GlassLight"
+        CURSOR="Bibata-Modern-Classic"
+        KONSOLE_PROFILE="GlassLight.profile"
+        LNF="org.kadir.glasstwilight.desktop"
+        GTK_PREFER_DARK="0"
+        GTK_THEME_NAME="Breeze"
+        FLATPAK_GTK="Breeze"
+        FLATPAK_QT="kvantum"
+        GSET_SCHEME="prefer-light"
+        ;;
+    *)
+        echo "Kullanım: tema-degistir [koyu|acik|alacakaranlik|toggle]"
+        exit 1
+        ;;
+esac
+
+mkdir -p "$HOME/.config/Kvantum" "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"
+
+# Base Kvantum theme stays 'Glass' so widgetStyle=kvantum loads Glass (Light)
+# and widgetStyle=kvantum-dark automatically loads GlassDark!
+printf '[General]\ntheme=Glass\n' > "$HOME/.config/Kvantum/kvantum.kvconfig"
+
+plasma-apply-colorscheme "$COLOR_SCHEME" >/dev/null 2>&1 || true
+plasma-apply-colorscheme --accent-color "$ACCENT" >/dev/null 2>&1 || true
+kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle "$WIDGET_STYLE"
+kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage "$LNF"
+kwriteconfig6 --file kdeglobals --group Icons --key Theme "$ICON_THEME"
+kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$CURSOR"
+
+plasma-apply-desktoptheme "$PLASMA_THEME" >/dev/null 2>&1 || kwriteconfig6 --file plasmarc --group Theme --key name "$PLASMA_THEME"
+/usr/libexec/kwin-applywindowdecoration "$AURORAE" >/dev/null 2>&1 || true
+kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$KONSOLE_PROFILE"
+
+for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
+    ini="$gtkdir/settings.ini"
+    if [[ ! -f "$ini" ]]; then
+        printf '[Settings]\ngtk-application-prefer-dark-theme=%s\ngtk-theme-name=%s\ngtk-icon-theme-name=%s\n' \
+            "$GTK_PREFER_DARK" "$GTK_THEME_NAME" "$ICON_THEME" > "$ini"
+    else
+        python3 - "$ini" "$GTK_PREFER_DARK" "$GTK_THEME_NAME" "$ICON_THEME" "$CURSOR" <<'PY'
+import re, sys
+path, dark, theme, icon, cursor = sys.argv[1:6]
+with open(path, "r", encoding="utf-8") as f:
+    s = f.read()
+if "[Settings]" not in s:
+    s = "[Settings]\n" + s
+for k, v in [
+    ("gtk-application-prefer-dark-theme", dark),
+    ("gtk-theme-name", theme),
+    ("gtk-icon-theme-name", icon),
+    ("gtk-cursor-theme-name", cursor),
+]:
+    if re.search(rf"(?m)^{re.escape(k)}\s*=", s):
+        s = re.sub(rf"(?m)^{re.escape(k)}\s*=.*$", f"{k}={v}", s)
+    else:
+        s = s.replace("[Settings]\n", f"[Settings]\n{k}={v}\n", 1)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(s)
+PY
+    fi
+done
+
+if command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.interface color-scheme "$GSET_SCHEME" >/dev/null 2>&1 || true
+    gsettings set org.gnome.desktop.interface gtk-theme "$GTK_THEME_NAME" >/dev/null 2>&1 || true
+    gsettings set org.gnome.desktop.interface icon-theme "$ICON_THEME" >/dev/null 2>&1 || true
+    gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR" >/dev/null 2>&1 || true
+fi
+
+if command -v flatpak >/dev/null 2>&1; then
+    flatpak override --user \
+        --env=QT_STYLE_OVERRIDE="$FLATPAK_QT" \
+        --env=GTK_THEME="$FLATPAK_GTK" >/dev/null 2>&1 || true
+fi
+
+rm -f "$HOME/.cache/icon-cache.kcache"
+busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1 || true
+
+echo "Tema değiştirildi: $LABEL"

@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "kadir"
+            }
+        ],
+        "Category": "Global Themes (Plasma)",
+        "Description": "Windows tarzı koyu buzlu cam alt panel ve açık buzlu cam uygulamalar",
+        "Description[tr]": "Windows tarzı koyu buzlu cam alt panel ve açık buzlu cam uygulamalar",
+        "Id": "org.kadir.glasstwilight.desktop",
+        "License": "GPLv3",
+        "Name": "Glass Twilight",
+        "Name[tr]": "Glass Alacakaranlık",
+        "ServiceTypes": [
+            "Plasma/LookAndFeel"
+        ],
+        "Version": "1.1"
+    }
+}

@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "kadir"
+            }
+        ],
+        "Category": "Global Themes (Plasma)",
+        "Description": "Koyu buzlu cam alt panel ve koyu buzlu cam pencereler (sıcak şeftali vurgulu)",
+        "Description[tr]": "Koyu buzlu cam alt panel ve koyu buzlu cam pencereler (sıcak şeftali vurgulu)",
+        "Id": "org.kadir.glassdark.desktop",
+        "License": "GPLv3",
+        "Name": "Glass Dark",
+        "Name[tr]": "Glass Koyu",
+        "ServiceTypes": [
+            "Plasma/LookAndFeel"
+        ],
+        "Version": "1.1"
+    }
+}

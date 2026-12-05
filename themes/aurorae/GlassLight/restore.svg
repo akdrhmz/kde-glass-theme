@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20" viewBox="0 0 100 20">
+  <g id="active-center">
+    <rect x="0" y="0" width="16" height="16" fill="none"/>
+    <circle cx="8" cy="8" r="6" fill="#e5a66a" fill-opacity="0.92"/>
+  </g>
+  <g id="hover-center" transform="translate(20,0)">
+    <rect x="0" y="0" width="16" height="16" fill="none"/>
+    <circle cx="8" cy="8" r="6.5" fill="#f2b87e"/>
+    <rect x="5.7" y="5.7" width="4.6" height="4.6" rx="1" fill="none" stroke="#181c22" stroke-width="1.4"/>
+  </g>
+  <g id="pressed-center" transform="translate(40,0)">
+    <rect x="0" y="0" width="16" height="16" fill="none"/>
+    <circle cx="8" cy="8" r="5.5" fill="#e5a66a"/>
+    <rect x="5.7" y="5.7" width="4.6" height="4.6" rx="1" fill="none" stroke="#181c22" stroke-width="1.4"/>
+  </g>
+  <g id="inactive-center" transform="translate(60,0)">
+    <rect x="0" y="0" width="16" height="16" fill="none"/>
+    <circle cx="8" cy="8" r="5.5" fill="#a0acb8" fill-opacity="0.45"/>
+  </g>
+  <g id="deactivated-center" transform="translate(80,0)">
+    <rect x="0" y="0" width="16" height="16" fill="none"/>
+    <circle cx="8" cy="8" r="5.5" fill="#a0acb8" fill-opacity="0.25"/>
+  </g>
+</svg>

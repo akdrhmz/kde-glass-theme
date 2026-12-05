@@ -1,0 +1,16 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "kadir"
+            }
+        ],
+        "Category": "Plasma Theme",
+        "Description": "Yari seffaf koyu cam alt panel temasi (Breeze Dark tabanli)",
+        "Id": "glass-dark",
+        "License": "GPLv2+",
+        "Name": "Glass Dark",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "5.0"
+}
