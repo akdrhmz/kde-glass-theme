@@ -82,6 +82,8 @@ kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle "$WIDGET_STYLE"
 kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage "$LNF"
 kwriteconfig6 --file kdeglobals --group Icons --key Theme "$ICON_THEME"
 kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$CURSOR"
+kwriteconfig6 --file ksplashrc --group KSplash --key Engine "KSplashQML"
+kwriteconfig6 --file ksplashrc --group KSplash --key Theme "$LNF"
 
 plasma-apply-desktoptheme "$PLASMA_THEME" >/dev/null 2>&1 || kwriteconfig6 --file plasmarc --group Theme --key name "$PLASMA_THEME"
 /usr/libexec/kwin-applywindowdecoration "$AURORAE" >/dev/null 2>&1 || true

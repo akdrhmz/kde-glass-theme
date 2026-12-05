@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WALLPAPER=""
+MODE="koyu"
+SHOW_CLOCK="true"
+SYNC_LOCK=true
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --wallpaper|--duvarkagidi|-w) WALLPAPER="${2:-}"; shift 2 ;;
+        --mod|-m) MODE="${2:-koyu}"; shift 2 ;;
+        --saat)
+            case "${2:-ac}" in
+                ac|aç|true|1|on) SHOW_CLOCK="true" ;;
+                kapat|false|0|off) SHOW_CLOCK="false" ;;
+                *) echo "Bilinmeyen --saat değeri: $2"; exit 1 ;;
+            esac
+            shift 2
+            ;;
+        --no-lock) SYNC_LOCK=false; shift ;;
+        -h|--help)
+            cat <<EOF
+Kullanım: glass-login-uygula [seçenekler] [duvar_kağıdı_dosyası]
+
+Seçenekler:
+  -w, --duvarkagidi <dosya>   Login duvar kağıdı (boş bırakılırsa aktif masaüstü görseli alınır)
+  -m, --mod koyu|acik         Login Glass teması (varsayılan: koyu)
+  --saat ac|kapat             Giriş ekranı saati (varsayılan: ac)
+  --no-lock                   Kilit ekranı duvar kağıdına dokunma
+EOF
+            exit 0
+            ;;
+        *)
+            if [[ -z "$WALLPAPER" && -f "$1" ]]; then
+                WALLPAPER="$1"
+                shift
+            else
+                echo "Bilinmeyen parametre veya bulunamayan dosya: $1"
+                exit 1
+            fi
+            ;;
+    esac
+done
+
+# Auto-detect active desktop wallpaper if not explicitly provided
+if [[ -z "$WALLPAPER" ]]; then
+    APPLETS_RC="$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc"
+    if [[ -f "$APPLETS_RC" ]]; then
+        DETECTED="$(python3 - "$APPLETS_RC" <<'PY'
+import re, sys, urllib.parse
+text = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+m = re.search(r"\[Containments\]\[\d+\]\[Wallpaper\]\[org\.kde\.image\]\[General\][^\[]*?Image=(.+)", text, re.S)
+if m:
+    val = m.group(1).strip()
+    if val.startswith("file://"):
+        val = urllib.parse.unquote(val[7:])
+    print(val)
+PY
+)"
+        if [[ -n "$DETECTED" && -f "$DETECTED" ]]; then
+            WALLPAPER="$DETECTED"
+        fi
+    fi
+fi
+
+if [[ -z "$WALLPAPER" ]]; then
+    WALLPAPER="$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg"
+fi
+
+if [[ ! -f "$WALLPAPER" ]]; then
+    echo "Hata: Duvar kağıdı bulunamadı: $WALLPAPER" >&2
+    exit 1
+fi
+
+WALLPAPER="$(realpath "$WALLPAPER")"
+EXT="${WALLPAPER##*.}"
+[[ -n "$EXT" && "$EXT" != "$WALLPAPER" ]] || EXT="jpg"
+DEST_DIR="/usr/share/wallpapers/GlassLogin"
+DEST_FILE="$DEST_DIR/wallpaper.$EXT"
+
+case "$MODE" in
+    acik|açık|light)
+        COLOR_SCHEME="GlassLight"
+        PLASMA_THEME="glass-light"
+        ICON_THEME="Fluent-orange-light"
+        CURSOR_THEME="Bibata-Modern-Ice"
+        WIDGET_STYLE="kvantum"
+        ;;
+    *)
+        COLOR_SCHEME="GlassDark"
+        PLASMA_THEME="glass-dark"
+        ICON_THEME="Fluent-orange-dark"
+        CURSOR_THEME="Bibata-Modern-Classic"
+        WIDGET_STYLE="kvantum-dark"
+        ;;
+esac
+
+if $SYNC_LOCK; then
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://$WALLPAPER"
+fi
+
+# Update Glass Splash.qml wallpaper source for user Look-and-Feel packages
+for s in "$HOME/.local/share/plasma/look-and-feel"/org.kadir.glass*.desktop/contents/splash/Splash.qml; do
+    [[ -f "$s" ]] || continue
+    sed -i "s|source: \"file:///usr/share/wallpapers/.*\"|source: \"file://$DEST_FILE\"|" "$s"
+done
+
+USER_HOME="$HOME"
+export USER_HOME WALLPAPER DEST_DIR DEST_FILE COLOR_SCHEME PLASMA_THEME ICON_THEME CURSOR_THEME WIDGET_STYLE SHOW_CLOCK
+
+pkexec env \
+    USER_HOME="$USER_HOME" \
+    WALLPAPER="$WALLPAPER" \
+    DEST_DIR="$DEST_DIR" \
+    DEST_FILE="$DEST_FILE" \
+    COLOR_SCHEME="$COLOR_SCHEME" \
+    PLASMA_THEME="$PLASMA_THEME" \
+    ICON_THEME="$ICON_THEME" \
+    CURSOR_THEME="$CURSOR_THEME" \
+    WIDGET_STYLE="$WIDGET_STYLE" \
+    SHOW_CLOCK="$SHOW_CLOCK" \
+    bash -euo pipefail -c '
+# 1. Install wallpaper system-wide
+install -d -m 755 "$DEST_DIR"
+rm -f "$DEST_DIR"/wallpaper.*
+install -m 644 "$WALLPAPER" "$DEST_FILE"
+
+# Keep legacy HummingbirdLily path synced as well if it exists
+if [[ -d /usr/share/wallpapers/HummingbirdLily ]]; then
+    install -m 644 "$WALLPAPER" /usr/share/wallpapers/HummingbirdLily/hummingbird-lily-clean.jpg
+fi
+
+# 2. Configure Plasma Login (/etc/plasmalogin.conf + conf.d)
+install -d -m 755 /etc/plasmalogin.conf.d
+cat > /etc/plasmalogin.conf.d/10-glass-wallpaper.conf <<EOF
+[Greeter]
+ShowClock=$SHOW_CLOCK
+WallpaperPlugin=org.kde.image
+WallpaperPluginId=org.kde.image
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file://$DEST_FILE
+PreviewImage=file://$DEST_FILE
+EOF
+chmod 644 /etc/plasmalogin.conf.d/10-glass-wallpaper.conf
+
+# Also write Greeter wallpaper block directly into /etc/plasmalogin.conf so both
+# KConfig and plasmalogin daemon agree regardless of drop-in precedence
+python3 - <<PY
+import os, re
+path = "/etc/plasmalogin.conf"
+text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+
+# Remove any existing [Greeter] or [Greeter][Wallpaper]... sections cleanly
+lines = text.splitlines()
+out = []
+skip = False
+for line in lines:
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        skip = stripped.startswith("[Greeter]")
+    if not skip:
+        out.append(line)
+
+while out and out[-1].strip() == "":
+    out.pop()
+
+block = f"""
+[Greeter]
+ShowClock={os.environ["SHOW_CLOCK"]}
+WallpaperPlugin=org.kde.image
+WallpaperPluginId=org.kde.image
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file://{os.environ["DEST_FILE"]}
+PreviewImage=file://{os.environ["DEST_FILE"]}
+"""
+final_text = "\n".join(out) + "\n" + block
+with open(path, "w", encoding="utf-8") as f:
+    f.write(final_text)
+PY
+chmod 644 /etc/plasmalogin.conf
+
+# 3. Install Glass theme assets system-wide so plasmalogin user can read them
+install -d -m 755 /usr/share/color-schemes /usr/share/plasma/desktoptheme /usr/share/icons /usr/share/fonts/glass-theme /usr/share/Kvantum
+for f in GlassDark.colors GlassLight.colors; do
+    [[ -f "$USER_HOME/.local/share/color-schemes/$f" ]] && install -m 644 "$USER_HOME/.local/share/color-schemes/$f" "/usr/share/color-schemes/$f"
+done
+for t in glass-dark glass-light; do
+    if [[ -d "$USER_HOME/.local/share/plasma/desktoptheme/$t" ]]; then
+        rm -rf "/usr/share/plasma/desktoptheme/$t"
+        cp -a "$USER_HOME/.local/share/plasma/desktoptheme/$t" "/usr/share/plasma/desktoptheme/$t"
+        chown -Rh root:root "/usr/share/plasma/desktoptheme/$t"
+        chmod -R u=rwX,go=rX "/usr/share/plasma/desktoptheme/$t"
+    fi
+done
+for kv in Glass GlassDark GlassLight; do
+    KV_SRC=""
+    if [[ -d "$USER_HOME/.local/share/Kvantum/$kv" ]]; then
+        KV_SRC="$USER_HOME/.local/share/Kvantum/$kv"
+    elif [[ -d "$USER_HOME/.config/Kvantum/$kv" ]]; then
+        KV_SRC="$USER_HOME/.config/Kvantum/$kv"
+    fi
+    if [[ -n "$KV_SRC" ]]; then
+        rm -rf "/usr/share/Kvantum/$kv"
+        cp -a "$KV_SRC" "/usr/share/Kvantum/$kv"
+        chown -Rh root:root "/usr/share/Kvantum/$kv"
+        chmod -R u=rwX,go=rX "/usr/share/Kvantum/$kv"
+    fi
+done
+# Fluent-orange-dark / Fluent-orange-light symlink into .Fluent-* and Fluent-orange,
+# so all base directories must be copied together to avoid broken icon symlinks.
+for ic in .Fluent-base .Fluent-dark-base .Fluent-light-base Fluent-orange Fluent-orange-dark Fluent-orange-light Bibata-Modern-Classic Bibata-Modern-Ice; do
+    if [[ -d "$USER_HOME/.local/share/icons/$ic" ]]; then
+        rm -rf "/usr/share/icons/$ic"
+        cp -a "$USER_HOME/.local/share/icons/$ic" "/usr/share/icons/$ic"
+        chown -Rh root:root "/usr/share/icons/$ic"
+        chmod -R u=rwX,go=rX "/usr/share/icons/$ic" 2>/dev/null || true
+    fi
+done
+if [[ -d "$USER_HOME/.local/share/fonts" ]]; then
+    cp -a "$USER_HOME/.local/share/fonts/." /usr/share/fonts/glass-theme/ 2>/dev/null || true
+    chown -Rh root:root /usr/share/fonts/glass-theme
+    chmod -R u=rwX,go=rX /usr/share/fonts/glass-theme
+    fc-cache -f /usr/share/fonts/glass-theme >/dev/null 2>&1 || true
+fi
+
+# 4. Sync plasmalogin user KDE config (colors, Glass plasma theme, cursor, icons, Kvantum, KWin blur)
+if id plasmalogin >/dev/null 2>&1; then
+    PL_HOME="$(getent passwd plasmalogin | cut -d: -f6)"
+    [[ -n "$PL_HOME" ]] || PL_HOME="/var/lib/plasmalogin"
+    install -d -m 755 -o plasmalogin -g plasmalogin "$PL_HOME/.config" "$PL_HOME/.config/Kvantum"
+
+    if [[ -f "$USER_HOME/.config/kdeglobals" ]]; then
+        cp -f "$USER_HOME/.config/kdeglobals" "$PL_HOME/.config/kdeglobals"
+    fi
+    kwriteconfig6 --file "$PL_HOME/.config/kdeglobals" --group General --key ColorScheme "$COLOR_SCHEME"
+    kwriteconfig6 --file "$PL_HOME/.config/kdeglobals" --group Icons --key Theme "$ICON_THEME"
+    kwriteconfig6 --file "$PL_HOME/.config/kdeglobals" --group KDE --key widgetStyle "$WIDGET_STYLE"
+
+    printf "[General]\ntheme=Glass\n" > "$PL_HOME/.config/Kvantum/kvantum.kvconfig"
+
+    kwriteconfig6 --file "$PL_HOME/.config/plasmarc" --group Theme --key name "$PLASMA_THEME"
+    kwriteconfig6 --file "$PL_HOME/.config/kcminputrc" --group Mouse --key cursorTheme "$CURSOR_THEME"
+
+    kwriteconfig6 --file "$PL_HOME/.config/kwinrc" --group Effect-blur --key BlurStrength 13
+    kwriteconfig6 --file "$PL_HOME/.config/kwinrc" --group Effect-blur --key NoiseStrength 2
+    kwriteconfig6 --file "$PL_HOME/.config/kwinrc" --group Plugins --key blurEnabled true
+    kwriteconfig6 --file "$PL_HOME/.config/kwinrc" --group Plugins --key contrastEnabled true
+
+    chown -R plasmalogin:plasmalogin "$PL_HOME/.config"
+    chmod 644 "$PL_HOME/.config"/{kdeglobals,plasmarc,kcminputrc,kwinrc} "$PL_HOME/.config/Kvantum/kvantum.kvconfig" 2>/dev/null || true
+
+    # Clear cached icons and Plasma SVG theme caches so updated themes load cleanly
+    rm -f "$PL_HOME/.cache/icon-cache.kcache" "$PL_HOME/.cache"/plasma_theme_* 2>/dev/null || true
+fi
+'
+
+echo "Plasma Login ekranı güncellendi: $WALLPAPER ($MODE)"

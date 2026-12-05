@@ -27,7 +27,7 @@ Kullanım:
                                Bibata imleçler, Flatpak tema uzantıları ve FancyTasksNG (TR) kurar
   ./kur.sh --panel             Yüzen cam alt paneli (AppGrid + Görselleştirici + FancyTasksNG +
                                Ev Klasörü + Tepsi + Saat) ve sağ üst Anurati saati otomatik dizer
-  ./kur.sh --login             Plasma Login giriş ekranı duvar kağıdını ayarlar (sudo/pkexec)
+  ./kur.sh --login             Plasma Login giriş ekranı duvar kağıdını ve Glass temasını ayarlar (sudo/pkexec)
   ./kur.sh --blur              (İsteğe bağlı) Better Blur DX + QML sistem uygulamaları/Firefox/Edge camı + KWin güncelleme izleyicisi
   ./kur.sh --hepsi             Ana paketin TÜMÜNÜ tek seferde kurar (--blur dahil değildir; istersen --hepsi --blur kullan)
   ./kur.sh --mod koyu|acik|alacakaranlik
@@ -63,6 +63,20 @@ cp -a "$REPO_DIR/themes/konsole/." "$HOME/.local/share/konsole/"
 cp -a "$REPO_DIR/fonts/." "$HOME/.local/share/fonts/"
 cp -a "$REPO_DIR/wallpaper/hummingbird-lily-clean.jpg" "$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg"
 
+# Glass Kapat / Yeniden Başlat / Uyku ekranı (ksmserver-logout-greeter)
+# NOT: KF6 KPackage path-traversal güvenliği paket dışına bakan sembolik bağları
+# reddeder (lockscreen vb. dizinler symlink olursa kscreenlocker bozulur).
+# Bu nedenle sistem shell paketi gerçek kopya (cp -aL) olarak aktarılır.
+SHELL_SRC="/usr/share/plasma/shells/org.kde.plasma.desktop"
+SHELL_DST="$HOME/.local/share/plasma/shells/org.kde.plasma.desktop"
+if [[ -d "$SHELL_SRC/contents" && -d "$REPO_DIR/themes/logout" ]]; then
+    rm -rf "$SHELL_DST"
+    mkdir -p "$HOME/.local/share/plasma/shells"
+    cp -aL "$SHELL_SRC" "$SHELL_DST"
+    rm -rf "$SHELL_DST/contents/logout"
+    cp -a "$REPO_DIR/themes/logout" "$SHELL_DST/contents/logout"
+fi
+
 for d in "$HOME/.local/share/plasma/look-and-feel"/org.kadir.glass*.desktop/contents/defaults; do
     sed -i "s|^Image=file://.*hummingbird-lily-clean.jpg|Image=file://$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg|" "$d"
 done
@@ -71,8 +85,9 @@ echo "==> 2/8 Plasmoidler kuruluyor (Kurve+MPRIS+Sözler, BetterModernClock, And
 cp -a "$REPO_DIR/plasmoids/." "$HOME/.local/share/plasma/plasmoids/"
 chmod 700 "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer/contents/ui/tools/commandMonitor" 2>/dev/null || true
 
-echo "==> 3/8 tema-degistir aracı kuruluyor..."
+echo "==> 3/8 tema-degistir ve glass-login-uygula araçları kuruluyor..."
 install -m 755 "$REPO_DIR/bin/tema-degistir" "$HOME/.local/bin/tema-degistir"
+install -m 755 "$REPO_DIR/bin/glass-login-uygula" "$HOME/.local/bin/glass-login-uygula"
 sed "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
 
 echo "==> 4/8 Firefox & Edge tema uyumu kuruluyor..."
@@ -177,20 +192,8 @@ if $INSTALL_DEPS; then
 fi
 
 if $INSTALL_LOGIN; then
-    echo "==> Plasma Login giriş ekranı duvar kağıdı ayarlanıyor..."
-    pkexec bash -c "
-        install -d -m 755 /usr/share/wallpapers/HummingbirdLily
-        install -m 644 '$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg' /usr/share/wallpapers/HummingbirdLily/hummingbird-lily-clean.jpg
-        cat > /etc/plasmalogin.conf.d/10-glass-wallpaper.conf <<EOF
-[Greeter]
-WallpaperPlugin=org.kde.image
-
-[Greeter][Wallpaper][org.kde.image][General]
-Image=file:///usr/share/wallpapers/HummingbirdLily/hummingbird-lily-clean.jpg
-PreviewImage=file:///usr/share/wallpapers/HummingbirdLily/hummingbird-lily-clean.jpg
-EOF
-        chmod 644 /etc/plasmalogin.conf.d/10-glass-wallpaper.conf
-    "
+    echo "==> Plasma Login giriş ekranı duvar kağıdı ve Glass teması ayarlanıyor..."
+    "$HOME/.local/bin/glass-login-uygula" --mod "$INIT_MODE"
 fi
 
 echo "==> 7/8 Önbellekler yenileniyor ve tema uygulanıyor ($INIT_MODE)..."

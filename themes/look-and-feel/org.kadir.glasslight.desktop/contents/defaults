@@ -21,4 +21,4 @@ library=org.kde.kwin.aurorae.v2
 theme=__aurorae__svg__GlassLight
 
 [ksplashrc][KSplash]
-Theme=org.kde.breeze.desktop
+Theme=org.kadir.glasslight.desktop
