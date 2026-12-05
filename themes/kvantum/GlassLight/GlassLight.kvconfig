@@ -1,5 +1,5 @@
 [%General]
-opaque=
+opaque=systemsettings,kinfocenter,kcmshell6
 reduce_menu_opacity=28
 reduce_window_opacity=24
 author=kadir
