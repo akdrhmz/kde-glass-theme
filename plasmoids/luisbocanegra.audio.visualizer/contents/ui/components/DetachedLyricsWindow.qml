@@ -10,6 +10,7 @@ PlasmaCore.Window {
 
     required property var controller
     property bool pinnedOnTop: true
+    property bool alignMode: false
     property int fontScale: 0
 
     title: {
@@ -123,46 +124,103 @@ PlasmaCore.Window {
                 }
             }
 
-            // Sync offset & Font size bar
+            // Sync offset, Version switcher, Align mode & Font size bar
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 4
+                spacing: 2
 
                 PlasmaComponents.ToolButton {
+                    text: "-2s"
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
+                    PlasmaComponents.ToolTip.text: "Sözleri 2 sn geriye al"
+                    PlasmaComponents.ToolTip.visible: hovered
+                    onClicked: controller.nudgeOffset(-2.0)
+                }
+                PlasmaComponents.ToolButton {
                     text: "-0.5s"
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
                     PlasmaComponents.ToolTip.text: "Sözleri 0.5 sn geriye al"
                     PlasmaComponents.ToolTip.visible: hovered
-                    onClicked: controller.lyricOffsetSec = Math.round((controller.lyricOffsetSec - 0.5) * 10) / 10
+                    onClicked: controller.nudgeOffset(-0.5)
                 }
-                PlasmaComponents.Label {
+                PlasmaComponents.ToolButton {
                     text: (controller && controller.lyricOffsetSec !== 0)
                           ? ((controller.lyricOffsetSec > 0 ? "+" : "") + controller.lyricOffsetSec.toFixed(1) + "s")
-                          : "Senkron"
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                    opacity: 0.65
+                          : "0s"
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
+                    PlasmaComponents.ToolTip.text: "Senkron kaymasını sıfırla (0s)"
+                    PlasmaComponents.ToolTip.visible: hovered
+                    onClicked: controller.lyricOffsetSec = 0.0
                 }
                 PlasmaComponents.ToolButton {
                     text: "+0.5s"
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
                     PlasmaComponents.ToolTip.text: "Sözleri 0.5 sn ileri al"
                     PlasmaComponents.ToolTip.visible: hovered
-                    onClicked: controller.lyricOffsetSec = Math.round((controller.lyricOffsetSec + 0.5) * 10) / 10
+                    onClicked: controller.nudgeOffset(0.5)
+                }
+                PlasmaComponents.ToolButton {
+                    text: "+2s"
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
+                    PlasmaComponents.ToolTip.text: "Sözleri 2 sn ileri al"
+                    PlasmaComponents.ToolTip.visible: hovered
+                    onClicked: controller.nudgeOffset(2.0)
                 }
 
                 Item { Layout.fillWidth: true }
 
                 PlasmaComponents.ToolButton {
                     text: "A-"
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
                     enabled: win.fontScale > -2
                     onClicked: win.fontScale -= 1
                 }
                 PlasmaComponents.ToolButton {
                     text: "A+"
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
                     enabled: win.fontScale < 5
                     onClicked: win.fontScale += 1
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                PlasmaComponents.ToolButton {
+                    text: win.alignMode ? "Satıra Tıkla…" : "Hizala"
+                    icon.name: "crosshairs"
+                    checkable: true
+                    checked: win.alignMode
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
+                    PlasmaComponents.ToolTip.text: "Açıkken o an söylenen satıra tıkla (veya herhangi bir satıra sağ tıkla) → tüm şarkıyı o saniyeye kilitle"
+                    PlasmaComponents.ToolTip.visible: hovered
+                    onClicked: win.alignMode = !win.alignMode
+                }
+
+                Item { Layout.fillWidth: true }
+
+                RowLayout {
+                    spacing: 2
+                    visible: controller && controller.lyricCandidates && controller.lyricCandidates.length > 1
+
+                    PlasmaComponents.ToolButton {
+                        icon.name: "go-previous"
+                        PlasmaComponents.ToolTip.text: "Önceki söz sürümü"
+                        PlasmaComponents.ToolTip.visible: hovered
+                        onClicked: controller.prevCandidate()
+                    }
+                    PlasmaComponents.Label {
+                        text: controller ? ((controller.candidateIndex + 1) + "/" + controller.lyricCandidates.length) : ""
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
+                        opacity: 0.72
+                    }
+                    PlasmaComponents.ToolButton {
+                        icon.name: "go-next"
+                        PlasmaComponents.ToolTip.text: "Sonraki söz sürümü"
+                        PlasmaComponents.ToolTip.visible: hovered
+                        onClicked: controller.nextCandidate()
+                    }
                 }
             }
 
@@ -210,9 +268,16 @@ PlasmaCore.Window {
 
                         MouseArea {
                             anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (controller) controller.seekToUsec(modelData.timeSec * 1000000);
+                            onClicked: mouse => {
+                                if (!controller) return;
+                                if (mouse.button === Qt.RightButton || win.alignMode) {
+                                    controller.alignToLine(modelData.timeSec);
+                                    win.alignMode = false;
+                                } else {
+                                    controller.seekToUsec(modelData.timeSec * 1000000);
+                                }
                             }
                         }
 

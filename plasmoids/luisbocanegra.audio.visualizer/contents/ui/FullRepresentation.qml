@@ -17,6 +17,7 @@ ColumnLayout {
 
     property string cavaVersion: ""
     property bool showLyrics: false
+    property bool alignMode: false
     property bool showDiagnostics: cava.hasError
 
     readonly property var ctrl: lyricsController
@@ -289,42 +290,85 @@ ColumnLayout {
                 anchors.margins: 6
                 spacing: 4
 
-                // Lyrics mini toolbar: Sync offset + Open in floating window
+                // Lyrics mini toolbar: Sync offset + Version switcher + Align + Open in floating window
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: 1
 
                     PlasmaComponents.ToolButton {
-                        text: "-0.5s"
-                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
-                        PlasmaComponents.ToolTip.text: "Sözleri 0.5 sn geriye al"
-                        PlasmaComponents.ToolTip.visible: hovered
-                        onClicked: ctrl.lyricOffsetSec = Math.round((ctrl.lyricOffsetSec - 0.5) * 10) / 10
-                    }
-                    PlasmaComponents.Label {
-                        text: ctrl.lyricOffsetSec !== 0
-                              ? ((ctrl.lyricOffsetSec > 0 ? "+" : "") + ctrl.lyricOffsetSec.toFixed(1) + "s")
-                              : "Senkron"
-                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
-                        opacity: 0.65
+                        text: "-2s"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 1
+                        onClicked: ctrl.nudgeOffset(-2.0)
                     }
                     PlasmaComponents.ToolButton {
-                        text: "+0.5s"
-                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
-                        PlasmaComponents.ToolTip.text: "Sözleri 0.5 sn ileri al"
+                        text: "-0.5"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 1
+                        onClicked: ctrl.nudgeOffset(-0.5)
+                    }
+                    PlasmaComponents.ToolButton {
+                        text: ctrl.lyricOffsetSec !== 0
+                              ? ((ctrl.lyricOffsetSec > 0 ? "+" : "") + ctrl.lyricOffsetSec.toFixed(1) + "s")
+                              : "0s"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 1
+                        PlasmaComponents.ToolTip.text: "Senkron kaymasını sıfırla"
                         PlasmaComponents.ToolTip.visible: hovered
-                        onClicked: ctrl.lyricOffsetSec = Math.round((ctrl.lyricOffsetSec + 0.5) * 10) / 10
+                        onClicked: ctrl.lyricOffsetSec = 0.0
+                    }
+                    PlasmaComponents.ToolButton {
+                        text: "+0.5"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 1
+                        onClicked: ctrl.nudgeOffset(0.5)
+                    }
+                    PlasmaComponents.ToolButton {
+                        text: "+2s"
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 1
+                        onClicked: ctrl.nudgeOffset(2.0)
                     }
 
                     Item { Layout.fillWidth: true }
 
                     PlasmaComponents.ToolButton {
-                        text: "Ayrı Pencere"
                         icon.name: "window-duplicate"
-                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 0.5
-                        PlasmaComponents.ToolTip.text: "Şarkı sözlerini masaüstünde ayrı pencerede aç (üstte sabitlenebilir)"
+                        PlasmaComponents.ToolTip.text: "Ayrı buzlu cam pencerede aç"
                         PlasmaComponents.ToolTip.visible: hovered
                         onClicked: main.openDetachedLyrics()
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    PlasmaComponents.ToolButton {
+                        text: root.alignMode ? "Satıra Tıkla…" : "Hizala"
+                        icon.name: "crosshairs"
+                        checkable: true
+                        checked: root.alignMode
+                        font.pointSize: Kirigami.Theme.smallFont.pointSize - 1
+                        PlasmaComponents.ToolTip.text: "Açıkken söylenen satıra tıkla (veya satıra sağ tıkla) → senkronla"
+                        PlasmaComponents.ToolTip.visible: hovered
+                        onClicked: root.alignMode = !root.alignMode
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    RowLayout {
+                        spacing: 1
+                        visible: ctrl.lyricCandidates && ctrl.lyricCandidates.length > 1
+
+                        PlasmaComponents.ToolButton {
+                            icon.name: "go-previous"
+                            onClicked: ctrl.prevCandidate()
+                        }
+                        PlasmaComponents.Label {
+                            text: (ctrl.candidateIndex + 1) + "/" + ctrl.lyricCandidates.length
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize - 1
+                            opacity: 0.72
+                        }
+                        PlasmaComponents.ToolButton {
+                            icon.name: "go-next"
+                            onClicked: ctrl.nextCandidate()
+                        }
                     }
                 }
 
@@ -367,8 +411,16 @@ ColumnLayout {
 
                             MouseArea {
                                 anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: ctrl.seekToUsec(modelData.timeSec * 1000000)
+                                onClicked: mouse => {
+                                    if (mouse.button === Qt.RightButton || root.alignMode) {
+                                        ctrl.alignToLine(modelData.timeSec);
+                                        root.alignMode = false;
+                                    } else {
+                                        ctrl.seekToUsec(modelData.timeSec * 1000000);
+                                    }
+                                }
                             }
 
                             PlasmaComponents.Label {

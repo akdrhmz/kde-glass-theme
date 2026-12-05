@@ -28,6 +28,8 @@ QtObject {
     property bool lyricsLoading: false
     property string lyricsStatus: ""
     property string lastLyricsKey: ""
+    property var lyricCandidates: []
+    property int candidateIndex: 0
     property var syncedLines: []
     property string plainLyrics: ""
     property int activeLyricIndex: -1
@@ -147,18 +149,64 @@ QtObject {
         }
     }
 
-    function pickBestLyricMatch(items) {
-        if (!Array.isArray(items) || items.length === 0) return null;
+    function nudgeOffset(deltaSec) {
+        lyricOffsetSec = Math.round((lyricOffsetSec + deltaSec) * 10) / 10;
+    }
+
+    function alignToLine(lineTimeSec) {
+        if (!hasPlayer) return;
+        const curSec = displayPosition / 1000000.0;
+        lyricOffsetSec = Math.round((lineTimeSec - curSec) * 10) / 10;
+        updateActiveLyric();
+    }
+
+    function collectLyricCandidates(items) {
+        if (!Array.isArray(items) || items.length === 0) return [];
         const targetDur = trackLength > 0 ? (trackLength / 1000000.0) : -1;
-        let candidates = items.filter(it => it.syncedLyrics && it.syncedLyrics.trim().length > 0);
-        if (candidates.length === 0) {
-            candidates = items.filter(it => it.plainLyrics && it.plainLyrics.trim().length > 0);
-        }
-        if (candidates.length === 0) return null;
+        const synced = items.filter(it => it.syncedLyrics && it.syncedLyrics.trim().length > 0);
+        const plain = items.filter(it => (!it.syncedLyrics || it.syncedLyrics.trim().length === 0) && it.plainLyrics && it.plainLyrics.trim().length > 0);
         if (targetDur > 0) {
-            candidates.sort((a, b) => Math.abs((a.duration || 0) - targetDur) - Math.abs((b.duration || 0) - targetDur));
+            synced.sort((a, b) => Math.abs((a.duration || 0) - targetDur) - Math.abs((b.duration || 0) - targetDur));
+            plain.sort((a, b) => Math.abs((a.duration || 0) - targetDur) - Math.abs((b.duration || 0) - targetDur));
         }
-        return candidates[0];
+        // Deduplicate identical syncedLyrics/plainLyrics payloads so every option is genuinely distinct
+        const seen = {};
+        const merged = [];
+        const all = synced.concat(plain);
+        for (let i = 0; i < all.length; i++) {
+            const key = (all[i].syncedLyrics || all[i].plainLyrics || "").trim().slice(0, 120);
+            if (!seen[key]) {
+                seen[key] = true;
+                merged.push(all[i]);
+            }
+        }
+        return merged;
+    }
+
+    function applyCandidate(idx) {
+        if (!lyricCandidates || lyricCandidates.length === 0) return;
+        const safeIdx = ((idx % lyricCandidates.length) + lyricCandidates.length) % lyricCandidates.length;
+        candidateIndex = safeIdx;
+        lyricOffsetSec = 0.0;
+        const best = lyricCandidates[safeIdx];
+        if (best.syncedLyrics && best.syncedLyrics.trim().length > 0) {
+            syncedLines = parseSyncedLrc(best.syncedLyrics);
+            plainLyrics = "";
+            lyricsStatus = "";
+            requestFreshPosition();
+        } else {
+            syncedLines = [];
+            plainLyrics = (best.plainLyrics || "").trim();
+            lyricsStatus = "";
+        }
+    }
+
+    function nextCandidate() {
+        applyCandidate(candidateIndex + 1);
+    }
+
+    function prevCandidate() {
+        applyCandidate(candidateIndex - 1);
     }
 
     function runLyricsQueue(queries, idx, requestKey) {
@@ -179,19 +227,11 @@ QtObject {
             if (xhr.status === 200) {
                 try {
                     const items = JSON.parse(xhr.responseText);
-                    const best = pickBestLyricMatch(items);
-                    if (best) {
+                    const cands = collectLyricCandidates(items);
+                    if (cands.length > 0) {
                         lyricsLoading = false;
-                        if (best.syncedLyrics && best.syncedLyrics.trim().length > 0) {
-                            syncedLines = parseSyncedLrc(best.syncedLyrics);
-                            plainLyrics = "";
-                            lyricsStatus = "";
-                            requestFreshPosition();
-                        } else {
-                            syncedLines = [];
-                            plainLyrics = best.plainLyrics.trim();
-                            lyricsStatus = "";
-                        }
+                        lyricCandidates = cands;
+                        applyCandidate(0);
                         return;
                     }
                 } catch (e) {}
@@ -207,6 +247,8 @@ QtObject {
         const cleanArtist = cleanQueryText(trackArtist);
         const key = cleanArtist + "||" + cleanTitle;
         if (!cleanTitle) {
+            lyricCandidates = [];
+            candidateIndex = 0;
             syncedLines = [];
             plainLyrics = "";
             lyricsStatus = "Çalan şarkı bilgisi yok.";
@@ -218,6 +260,8 @@ QtObject {
             return;
         }
         lastLyricsKey = key;
+        lyricCandidates = [];
+        candidateIndex = 0;
         lyricOffsetSec = 0.0;
         syncedLines = [];
         plainLyrics = "";
