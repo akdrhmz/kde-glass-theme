@@ -25,5 +25,15 @@ rm -rf "$REPO_DIR/plasmoids/luisbocanegra.audio.visualizer"
 cp -a "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer" "$REPO_DIR/plasmoids/"
 cp -a "$HOME/.local/bin/tema-degistir" "$REPO_DIR/bin/tema-degistir"
 cp -a "$HOME/.local/share/applications/tema-degistir.desktop" "$REPO_DIR/bin/tema-degistir.desktop"
+if [[ -f "$HOME/.local/bin/glass-login-uygula" ]]; then
+    cp -a "$HOME/.local/bin/glass-login-uygula" "$REPO_DIR/bin/glass-login-uygula"
+fi
+if [[ -f "$HOME/.local/bin/glass-blur" ]]; then
+    cp -a "$HOME/.local/bin/glass-blur" "$REPO_DIR/extras/better-blur/glass-blur"
+fi
+if [[ -d "$HOME/.local/share/plasma/shells/org.kde.plasma.desktop/contents/logout" ]]; then
+    rm -rf "$REPO_DIR/themes/logout"
+    cp -a "$HOME/.local/share/plasma/shells/org.kde.plasma.desktop/contents/logout" "$REPO_DIR/themes/logout"
+fi
 
 echo "==> Yedekleme tamamlandı! Değişiklikleri görmek için: git status"

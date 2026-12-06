@@ -80,6 +80,10 @@ fi
 for d in "$HOME/.local/share/plasma/look-and-feel"/org.kadir.glass*.desktop/contents/defaults; do
     sed -i "s|^Image=file://.*hummingbird-lily-clean.jpg|Image=file://$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg|" "$d"
 done
+for s in "$HOME/.local/share/plasma/look-and-feel"/org.kadir.glass*.desktop/contents/splash/Splash.qml; do
+    [[ -f "$s" ]] || continue
+    sed -i "s|source: \"file://[^\"]*\"|source: \"file://$HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg\"|" "$s"
+done
 
 echo "==> 2/8 Plasmoidler kuruluyor (Kurve+MPRIS+Sözler, BetterModernClock, Andromeda, Menu11...)..."
 cp -a "$REPO_DIR/plasmoids/." "$HOME/.local/share/plasma/plasmoids/"
@@ -157,8 +161,8 @@ if $INSTALL_DEPS; then
     if command -v dnf5 >/dev/null 2>&1; then
         pkexec bash -c '
             dnf5 copr enable -y scujas/plasma-applet-appgrid || true
-            dnf5 install -y kvantum cava qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna plasma-applet-appgrid || \
-            dnf5 install -y kvantum cava qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna
+            dnf5 install -y kvantum cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna plasma-applet-appgrid || \
+            dnf5 install -y kvantum cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna
         '
     fi
     if [[ ! -d "$HOME/.local/share/icons/Fluent-orange-dark" ]]; then

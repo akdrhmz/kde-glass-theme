@@ -18,9 +18,10 @@ Bu modül **`kwin-effects-better-blur-dx`** + güvenli KWin pencere kurallarıyl
 
 | Komut | Ne Yapar? |
 | :--- | :--- |
-| `glass-blur kur` | Better Blur DX (COPR, gerekirse kaynak derleme), KWin kuralları, Firefox cam üst barı ve systemd KWin izleyiciyi kurar |
+| `glass-blur kur [--copr\|--kaynak]` | Better Blur DX (COPR, gerekirse kaynak derleme), KWin kuralları, Firefox cam üst barı ve systemd KWin izleyiciyi kurar |
 | `glass-blur durum` | KWin sürümü, eklenti ABI uyumu ve izleyici durumunu gösterir |
-| `glass-blur guncelle` | KWin güncellendiğinde eklentiyi COPR veya kaynaktan yeniler |
+| `glass-blur guncelle` | KWin güncellendiğinde eklentiyi COPR'dan yeniler; hazır değilse derleme paketlerini kurup kaynaktan derler |
+| `glass-blur derleme-hazirla` | KWin güncellemelerinde şifresiz otomatik arka plan derlemesi için `kwin-devel`, `cmake` ve `kf6-*-devel` paketlerini kurar |
 | `glass-blur kaldir` | Tüm kuralları, izleyiciyi ve Firefox CSS ekini temizleyip standart KWin Blur'a döner |
 
 ## Kapsanan ve Hariç Tutulan Uygulamalar

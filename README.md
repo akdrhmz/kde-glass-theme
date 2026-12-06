@@ -6,27 +6,32 @@ Fedora ve diğer KDE Plasma 6 dağıtımları için hazırlanmış, **yeni veya 
 
 ## Yeni / İş Bilgisayarında Tek Komutla Kurulum (Fedora KDE Plasma 6)
 
+Sistem uygulamaları bulanıklığı (Better Blur DX) dahil **birebir tam kurulum** için:
+
 ```bash
 git clone https://github.com/akdrhmz/kde-glass-theme.git
 cd kde-glass-theme
-./kur.sh --hepsi
+./kur.sh --hepsi --blur
 ```
 
+*(Better Blur DX olmadan sadece ana tema + panel + giriş ekranı kurmak istersen `--blur` olmadan `./kur.sh --hepsi` çalıştırabilirsin.)*
+
 > **Notlar:**
-> - `--hepsi` çalıştırıldığında sistem paketleri (`kvantum`, `cava`, `qt6-qtwebsockets-devel`, `haruna`, `jetbrains-mono-fonts-all`, `plasma-applet-appgrid`) ve giriş ekranı duvar kağıdı için 1–2 kez yetkilendirme şifresi sorar.
-> - Kurulum bittikten sonra **AppGrid Launcher** ve **Kvantum** tüm uygulamalarda tam otursun diye bir kez oturumu kapatıp açman (veya açık Dolphin/Konsole/tarayıcı pencerelerini yeniden başlatman) önerilir.
-> - Başlangıç temasını farklı seçmek istersen: `./kur.sh --hepsi --mod alacakaranlik` (veya `acik` / `koyu`).
+> - Kurulum sırasında sistem paketleri (`kvantum`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `haruna`, `jetbrains-mono-fonts-all`, `plasma-applet-appgrid`), giriş ekranı (`plasmalogin`) ve Better Blur DX için birkaç kez yetkilendirme şifresi sorar.
+> - Kurulum bittikten sonra **AppGrid Launcher**, **Kvantum** ve **Better Blur DX** tüm uygulamalarda tam otursun diye bir kez oturumu kapatıp açman önerilir.
+> - Başlangıç temasını farklı seçmek istersen: `./kur.sh --hepsi --blur --mod alacakaranlik` (veya `acik` / `koyu`).
 
 ### Seçmeli Kurulum Bayrakları
 
 | Komut | Ne Yapar? |
 | :--- | :--- |
-| `./kur.sh` | Yalnızca temalar, plasmoidler, fontlar, duvar kağıdı, tarayıcı uyumu ve KWin kurallarını kurar (`sudo` gerekmez) |
-| `./kur.sh --deps` | RPM paketleri (`kvantum`, `cava`, `qt6-qtwebsockets-devel`, `jetbrains-mono-fonts-all`, `haruna`), **AppGrid Launcher** (`scujas/plasma-applet-appgrid` COPR), **Fluent Orange** simgeler, **Bibata Modern** imleçler, Flatpak tema uzantıları ve Türkçe **Fancy Tasks NG** kurar |
+| `./kur.sh` | Yalnızca temalar, plasmoidler, kapatma/açılış (logout/splash) ekranları, fontlar, duvar kağıdı, tarayıcı uyumu ve KWin kurallarını kurar (`sudo` gerekmez) |
+| `./kur.sh --deps` | RPM paketleri (`kvantum`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `jetbrains-mono-fonts-all`, `haruna`), **AppGrid Launcher** (`scujas/plasma-applet-appgrid` COPR), **Fluent Orange** simgeler, **Bibata Modern** imleçler, Flatpak tema uzantıları ve Türkçe **Fancy Tasks NG** kurar |
 | `./kur.sh --panel` | Mevcut alt panelin yerine yüzen cam alt paneli (`AppGrid` + `Kurve Görselleştirici` + `Fancy Tasks NG` + `Ev Klasörü` + `Sistem Tepsisi` + `Saat`) ve sağ üst **Anurati Türkçe Saat** düzenini otomatik uygular |
-| `./kur.sh --login` | `Plasma Login` giriş ekranı duvar kağıdını duvar kağıdınla eşitler |
-| `./kur.sh --blur` | *(İsteğe bağlı)* **Better Blur DX** + Sistem Ayarları/Keşfet/KCalc/Firefox/Edge buzlu camı ve otomatik KWin güncelleme izleyicisi (`glass-blur`) |
-| `./kur.sh --hepsi` | Ana paketin **tümünü** tek seferde kurar (`--blur` isteğe bağlıdır; birlikte kurmak için `./kur.sh --hepsi --blur`) |
+| `./kur.sh --login` | `Plasma Login` giriş ekranı duvar kağıdını, Glass temasını, Kvantum dosyalarını ve Fluent simge bağlarını eşitler |
+| `./kur.sh --blur` | **Better Blur DX** + Sistem Ayarları (`kcmshell6` dahil) / Keşfet / Sistem Gözlemcisi / Bilgi Merkezi / Elisa / KCalc / Firefox / Edge buzlu camı ve otomatik KWin güncelleme izleyicisini (`glass-blur`) kurar |
+| `./kur.sh --hepsi` | Ana paketin tümünü tek seferde kurar (`--deps` + `--panel` + `--login`) |
+| `./kur.sh --hepsi --blur` | Ana paket + **Better Blur DX** dahil her şeyi birebir kurar |
 
 ---
 
@@ -55,10 +60,54 @@ cd kde-glass-theme
   - İsteğe bağlı ücretsiz `lrclib.net` senkronize şarkı sözleri (100 ms akıcı kaydırma, `-0.5s / +0.5s` ince senkron, satıra tıklayıp sarma) ve **KWin Wayland Üstte Tut** destekli **buzlu cam ayrı masaüstü penceresi**.
 - **Sağ Üst Anurati Türkçe Saat (`org.kde.plasma.bettermodernclock`):** `Anurati` fontuyla şeftali tonlarında gün ve tarih (`CUMARTESİ / 05 ARALIK 2026`).
 
-### 4. Tarayıcı & Flatpak Uyumu
+### 4. Tarayıcı, Giriş/Çıkış/Açılış Ekranı & Flatpak Uyumu
+- **Glass Giriş (`Plasma Login`), Kilit, Açılış (`Splash`) ve Kapatma (`Logout`) Ekranları:** Aynı duvar kağıdı, buzlu cam kartlar ve eksiksiz Fluent Orange sistem simgeleri. Duvar kağıdını değiştirdiğinde giriş + kilit + splash ekranlarını tek komutla eşitlemek için:
+  ```bash
+  glass-login-uygula --mod koyu   # veya: glass-login-uygula /yol/yeni-duvarkagidi.jpg
+  ```
 - **Firefox:** `userChrome.css` ve `user.js` ile otomatik Koyu/Açık cam renk uyumu ve yerel KDE Dolphin dosya seçici.
 - **Microsoft Edge Beta:** Yerel Wayland + GTK4 sistem teması uyumlu `.desktop` başlatıcısı.
 - **GTK3/GTK4 & Flatpak:** `org.kde.KStyle.Kvantum//6.10` + `org.gtk.Gtk3theme.Breeze` ve kullanıcı `flatpak override` eşitlemesi.
+
+---
+
+## Sistem Uygulamaları Bulanıklığı & KWin Güncelleme Rehberi (`glass-blur`)
+
+`./kur.sh --blur` ile kurulan **Better Blur DX**, KWin'in tam sürümüne bağlı (ABI eşleşmeli) bir eklentidir. Fedora'da `sudo dnf update` ile yeni bir `kwin` sürümü geldiğinde eklentinin uyumlu sürümle yenilenmesi gerekir.
+
+### 1. Otomatik İzleyici Ne Yapar?
+Kurulumla birlikte `glass-blur-watch.path` (`/usr/bin/kwin_wayland` dosyasını izler) ve `glass-blur-watch.service` kullanıcı servisi otomatik açılır:
+- **COPR paketi yeni KWin ile uyumlu geldiyse:** Eklentiyi otomatik eşitler ve bildirim verir.
+- **Derleme başlıkları (`kwin-devel`, `cmake`) kuruluysa ve COPR geride kaldıysa:** `~/.local` altına **şifresiz otomatik yeniden derler**; bir sonraki oturum açılışında aktif olur.
+- **İkisi de henüz hazır değilse:** Masaüstünde bulanıklık tamamen bozulmasın diye **geçici olarak standart KWin Blur'a güvenli geçiş yapar** ve sana bildirimle haber verir.
+
+### 2. KWin Güncellemesi Sonrası Yapılacaklar
+Güncelleme sonrası bulanıklık standart moda düşerse veya bildirim alırsan tek komut yeterlidir:
+
+```bash
+glass-blur guncelle
+```
+
+Bu komut önce COPR deposundan yeni KWin'e uyumlu RPM paketini dener; COPR henüz hazır değilse eksik derleme paketlerini (`kwin-devel`, `cmake`, `kf6-*-devel`) kurup eklentiyi otomatik olarak kaynaktan `~/.local` altına derler. Ardından **oturumu kapatıp açman** (veya yeniden başlatman) yeterlidir.
+
+### 3. İsteğe Bağlı: KWin Güncellemelerinde Hiç Müdahale Etmeden Otomatik Derleme
+KWin her güncellendiğinde arka planda şifresiz otomatik yeniden derleme yapılmasını istersen, bir kez şunu çalıştırman yeterlidir:
+
+```bash
+glass-blur derleme-hazirla
+```
+
+### 4. Faydalı `glass-blur` Komutları
+
+| Komut | Ne Yapar? |
+| :--- | :--- |
+| `glass-blur durum` | Kurulu KWin sürümünü, COPR/kaynak ABI uyumunu, aktif blur efektini ve systemd izleyici durumunu gösterir |
+| `glass-blur guncelle` | KWin güncellemesi sonrası COPR veya kaynaktan Better Blur DX'i yeniler |
+| `glass-blur derleme-hazirla` | Otomatik arka plan derlemesi için `kwin-devel` / `cmake` / `kf6-*-devel` paketlerini kurar |
+| `glass-blur kur [--copr\|--kaynak]` | Better Blur DX + KWin kuralları + Firefox cam üst barı + izleyiciyi kurar |
+| `glass-blur kaldir` | Tüm Better Blur kurallarını ve izleyiciyi temizleyip standart KWin Blur'a döner |
+
+Ayrıntılı uygulama listesi için: [`extras/better-blur/README.md`](extras/better-blur/README.md).
 
 ---
 
@@ -78,7 +127,7 @@ tema-degistir toggle
 ## Başka Bir Dağıtımda (Arch / Ubuntu / openSUSE) Kurulum
 
 `./kur.sh --panel` tüm tema, plasmoid ve panel ayarlarını dağıtım bağımsız kurar. Yalnızca şu bağımlılıkları kendi paket yöneticinden kurman yeterlidir:
-- `kvantum`, `cava`, `qt6-websockets` (QML modülü dahil), `python-websockets`, `jetbrains-mono` fontu
+- `kvantum`, `cava`, `gettext`, `qt6-websockets` (QML modülü dahil), `python-websockets`, `jetbrains-mono` fontu
 - **AppGrid Launcher:** [`xarbit/plasma6-applet-appgrid`](https://github.com/xarbit/plasma6-applet-appgrid)
 - **Fluent Orange Simgeler:** [`vinceliuice/Fluent-icon-theme`](https://github.com/vinceliuice/Fluent-icon-theme) (`./install.sh orange`)
 - **Bibata İmleçler:** [`ful1e5/Bibata_Cursor`](https://github.com/ful1e5/Bibata_Cursor/releases) (`Bibata-Modern-Classic` ve `Bibata-Modern-Ice`)

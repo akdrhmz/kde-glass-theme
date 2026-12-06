@@ -8,6 +8,15 @@ SYSTEMD_USER_DIR="$HOME/.config/systemd/user"
 USER_PLUGIN_SO="$HOME/.local/lib/qt6/plugins/kwin/effects/plugins/better_blur_dx.so"
 SYS_PLUGIN_SO="/usr/lib64/qt6/plugins/kwin/effects/plugins/better_blur_dx.so"
 UPSTREAM_REPO="https://github.com/xarblu/kwin-effects-better-blur-dx.git"
+BUILD_DEPS=(
+    git cmake extra-cmake-modules gcc-c++ kwin-devel
+    kf6-kwindowsystem-devel kf6-kcmutils-devel kf6-kconfigwidgets-devel
+    kf6-kcoreaddons-devel kf6-ki18n-devel kf6-kio-devel
+    kf6-knotifications-devel kf6-kcrash-devel kf6-kglobalaccel-devel
+    kf6-kguiaddons-devel kf6-kdeclarative-devel kdecoration-devel
+    plasma-workspace-devel libplasma-devel qt6-qtbase-devel
+    qt6-qtbase-private-devel libepoxy-devel wayland-devel libdrm-devel
+)
 
 # Asset paths (work both from repo dir and after install into ~/.local/share/glass-blur)
 ASSET_DIR="$SCRIPT_DIR"
@@ -210,12 +219,26 @@ install_from_copr() {
     rpm_matches_kwin
 }
 
+install_build_deps() {
+    if ! command -v dnf5 >/dev/null 2>&1; then
+        echo "HATA: Otomatik derleme bağımlılığı kurulumu yalnızca Fedora (dnf5) üzerinde desteklenir." >&2
+        return 1
+    fi
+    echo "==> Better Blur DX kaynak derleme bağımlılıkları kuruluyor (kwin-devel, cmake, kf6-*-devel)..."
+    pkexec dnf5 install -y "${BUILD_DEPS[@]}"
+}
+
 build_from_source() {
+    local auto_install_deps="${1:-false}"
     echo "==> Better Blur DX kaynaktan ~/.local altına derleniyor..."
     if ! command -v cmake >/dev/null 2>&1 || ! [[ -f /usr/include/kwin/effect/effect.h || -d /usr/lib64/cmake/KWin ]]; then
-        echo "HATA: Derleme bağımlılıkları eksik (cmake, kwin-devel, extra-cmake-modules, kf6-*-devel)." >&2
-        echo "Kurmak için: sudo dnf5 install -y git cmake extra-cmake-modules gcc-c++ kwin-devel kf6-kwindowsystem-devel kf6-kcmutils-devel kf6-kconfigwidgets-devel kf6-kcoreaddons-devel kf6-ki18n-devel kf6-kio-devel kf6-knotifications-devel kf6-kcrash-devel kf6-kglobalaccel-devel kf6-kguiaddons-devel kf6-kdeclarative-devel kdecoration-devel plasma-workspace-devel libplasma-devel qt6-qtbase-devel qt6-qtbase-private-devel libepoxy-devel wayland-devel libdrm-devel" >&2
-        return 1
+        if [[ "$auto_install_deps" == "true" ]] && command -v dnf5 >/dev/null 2>&1; then
+            install_build_deps
+        else
+            echo "HATA: Derleme bağımlılıkları eksik (cmake, kwin-devel, extra-cmake-modules, kf6-*-devel)." >&2
+            echo "Kurmak için: glass-blur derleme-hazirla" >&2
+            return 1
+        fi
     fi
     mkdir -p "$CACHE_DIR"
     if [[ -d "$CACHE_DIR/src/.git" ]]; then
@@ -263,7 +286,7 @@ cmd_kur() {
     local mode="copr"
 
     if [[ "$force_mode" == "--kaynak" ]]; then
-        build_from_source
+        build_from_source true
         mode="source"
     elif [[ "$force_mode" == "--copr" ]]; then
         install_from_copr
@@ -273,7 +296,7 @@ cmd_kur() {
             mode="copr"
         else
             echo "==> COPR mevcut KWin ($(get_kwin_ver)) ile eşleşmedi, kaynaktan derleme deneniyor..."
-            build_from_source
+            build_from_source true
             mode="source"
         fi
     fi
@@ -308,6 +331,7 @@ cmd_kontrol() {
 
     # KWin güncellendi!
     if rpm_matches_kwin; then
+        rm -f "$USER_PLUGIN_SO"
         apply_kwin_config
         save_state "copr"
         reconfigure_kwin
@@ -317,7 +341,7 @@ cmd_kontrol() {
 
     # Kaynak derleme mümkünse şifresiz otomatik yeniden derle
     if [[ -f /usr/include/kwin/effect/effect.h || -d /usr/lib64/cmake/KWin ]]; then
-        if build_from_source >/tmp/glass-blur-autobuild.log 2>&1; then
+        if build_from_source false >/tmp/glass-blur-autobuild.log 2>&1; then
             apply_kwin_config
             save_state "source"
             reconfigure_kwin
@@ -348,7 +372,7 @@ cmd_guncelle() {
         return 0
     fi
     echo "==> COPR henüz KWin $kver için hazır değil; kaynaktan ~/.local altına derleniyor..."
-    build_from_source
+    build_from_source true
     apply_kwin_config
     save_state "source"
     reconfigure_kwin
@@ -398,11 +422,12 @@ cmd_durum() {
 }
 
 case "${1:-durum}" in
-    kur|install)      cmd_kur "${2:-auto}" ;;
-    kontrol|check)    cmd_kontrol ;;
-    guncelle|update)  cmd_guncelle ;;
-    kaldir|remove)    cmd_kaldir ;;
-    durum|status)     cmd_durum ;;
+    kur|install)              cmd_kur "${2:-auto}" ;;
+    kontrol|check)            cmd_kontrol ;;
+    guncelle|update)          cmd_guncelle ;;
+    derleme-hazirla|hazirla)  install_build_deps ;;
+    kaldir|remove)            cmd_kaldir ;;
+    durum|status)             cmd_durum ;;
     -h|--help|help)
         cat <<EOF
 Glass Blur — İsteğe Bağlı Better Blur DX + QML/Tarayıcı Buzlu Cam Yöneticisi
@@ -411,7 +436,8 @@ Kullanım:
   glass-blur kur [--copr|--kaynak]   Eklentiyi, KWin kurallarını, Firefox cam barını ve izleyiciyi kurar
   glass-blur durum                   KWin sürümü, eklenti uyumu ve izleyici durumunu gösterir
   glass-blur kontrol                 KWin güncellemesi varsa otomatik eşitler (systemd çağırır)
-  glass-blur guncelle                KWin güncellemesi sonrası COPR veya kaynaktan yeniler
+  glass-blur guncelle                KWin güncellemesi sonrası COPR veya kaynaktan yeniler (eksikse derleme paketlerini kurar)
+  glass-blur derleme-hazirla         KWin güncellemelerinde şifresiz otomatik arka plan derlemesi için kwin-devel/cmake kurar
   glass-blur kaldir                  Tüm Better Blur kurallarını temizler ve standart Blur'a döner
 EOF
         ;;

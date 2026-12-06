@@ -103,7 +103,7 @@ fi
 # Update Glass Splash.qml wallpaper source for user Look-and-Feel packages
 for s in "$HOME/.local/share/plasma/look-and-feel"/org.kadir.glass*.desktop/contents/splash/Splash.qml; do
     [[ -f "$s" ]] || continue
-    sed -i "s|source: \"file:///usr/share/wallpapers/.*\"|source: \"file://$DEST_FILE\"|" "$s"
+    sed -i "s|source: \"file://[^\"]*\"|source: \"file://$DEST_FILE\"|" "$s"
 done
 
 USER_HOME="$HOME"
