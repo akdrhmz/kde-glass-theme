@@ -11,10 +11,10 @@ Color=28,34,42
 Color=30,36,44
 
 [Color0Faint]
-Color=24,29,36
+Color=96,108,122
 
 [Color0Intense]
-Color=82,94,108
+Color=154,166,182
 
 [Color1]
 Color=232,126,138
@@ -83,7 +83,7 @@ Color=248,250,252
 Color=234,238,242
 
 [ForegroundFaint]
-Color=172,180,190
+Color=196,204,214
 
 [ForegroundIntense]
 Color=250,252,255
@@ -94,7 +94,7 @@ Blur=true
 ColorRandomization=false
 Description=Glass Dark
 FillStyle=Tile
-Opacity=0.68
+Opacity=0.76
 Wallpaper=
 WallpaperFlipType=NoFlip
 WallpaperOpacity=1

@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer
-from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -161,6 +161,31 @@ def read_kvantum_opacity(mode: str) -> int:
             if m:
                 return max(50, min(95, 100 - int(m.group(1))))
     return 100 - default_red
+
+
+def detect_active_blur_preset() -> str | None:
+    bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
+    grp = "Effect-better-blur-dx" if bbdx else "Effect-blur"
+    try:
+        cur = (
+            int(kread("kwinrc", grp, "BlurStrength", "15")),
+            int(kread("kwinrc", grp, "NoiseStrength", "3")),
+            int(kread("kwinrulesrc", "glass-blur-apps", "opacityactive", "80")),
+            int(kread("kwinrulesrc", "glass-blur-apps", "opacityinactive", "74")),
+            int(kread("kwinrulesrc", "glass-blur-browsers", "opacityactive", "94")),
+            int(kread("kwinrulesrc", "glass-blur-browsers", "opacityinactive", "88")),
+        )
+    except ValueError:
+        return None
+    presets = {
+        "hafif": (11, 2, 90, 86, 96, 92),
+        "dengeli": (15, 3, 80, 74, 94, 88),
+        "yogun": (15, 4, 72, 66, 86, 80),
+    }
+    for pid, vals in presets.items():
+        if cur == vals:
+            return pid
+    return None
 
 
 def read_accent_pair() -> tuple[str, str]:
@@ -452,6 +477,9 @@ class GlassCenterWindow(QMainWindow):
 
         self.current_wallpaper, self.current_wallpaper_kind = detect_wallpaper_info()
         self.tray_icon = None
+        self.tray_menu = None
+        self.tray_mode_actions = {}
+        self.tray_preset_actions = {}
         self.tray_mode = False
         self._build_ui()
         self._apply_chrome_style()
@@ -1740,6 +1768,7 @@ class GlassCenterWindow(QMainWindow):
         cl_val = kread("ksmserverrc", "General", "confirmLogout", "true").lower()
         self._set_checkbox_silent(self.confirm_logout_cb, cl_val != "false")
         self._set_checkbox_silent(self.tray_auto_cb, TRAY_AUTOSTART_FILE.is_file())
+        self._sync_tray_menu()
 
     def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
         cb.blockSignals(True)
@@ -2125,6 +2154,7 @@ class GlassCenterWindow(QMainWindow):
 
     def ensure_tray_icon(self):
         if self.tray_icon is not None:
+            self._sync_tray_menu()
             self.tray_icon.show()
             return
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -2133,28 +2163,38 @@ class GlassCenterWindow(QMainWindow):
         tray = QSystemTrayIcon(QIcon.fromTheme("preferences-desktop-theme"), self)
         tray.setToolTip("Glass Tema Merkezi — Hızlı Menü")
         menu = QMenu()
+        menu.aboutToShow.connect(self._sync_tray_menu)
 
+        mode_group = QActionGroup(menu)
+        mode_group.setExclusive(True)
+        self.tray_mode_actions = {}
         for mid, lbl in (("koyu", "Glass Koyu"), ("acik", "Glass Açık"), ("alacakaranlik", "Glass Alacakaranlık")):
             act = QAction(lbl, menu)
+            act.setCheckable(True)
             act.triggered.connect(lambda _c, m=mid: self.apply_theme_mode(m))
+            mode_group.addAction(act)
             menu.addAction(act)
+            self.tray_mode_actions[mid] = act
 
         menu.addSeparator()
+        self.tray_preset_actions = {}
         for pid, lbl in (("hafif", "Hafif Cam"), ("dengeli", "Dengeli Cam"), ("yogun", "Yoğun Cam")):
             act = QAction(lbl, menu)
+            act.setCheckable(True)
             act.triggered.connect(lambda _c, p=pid: self.apply_glass_preset(p))
             menu.addAction(act)
+            self.tray_preset_actions[pid] = act
 
         menu.addSeparator()
-        act_wall = QAction("Duvar Kağıdından Renk Çek", menu)
+        act_wall = QAction(QIcon.fromTheme("color-picker"), "Duvar Kağıdından Renk Çek", menu)
         act_wall.triggered.connect(self.extract_wallpaper_accent)
         menu.addAction(act_wall)
 
-        act_open = QAction("Glass Tema Merkezi'ni Aç", menu)
+        act_open = QAction(QIcon.fromTheme("preferences-desktop-theme"), "Glass Tema Merkezi'ni Aç", menu)
         act_open.triggered.connect(self._show_and_raise)
         menu.addAction(act_open)
 
-        act_quit = QAction("Tepsiden Çık", menu)
+        act_quit = QAction(QIcon.fromTheme("application-exit"), "Tepsiden Çık", menu)
         act_quit.triggered.connect(self._quit_completely)
         menu.addAction(act_quit)
 
@@ -2162,8 +2202,28 @@ class GlassCenterWindow(QMainWindow):
         tray.activated.connect(self._on_tray_activated)
         tray.show()
         self.tray_icon = tray
+        self.tray_menu = menu
         self.tray_mode = True
+        self._sync_tray_menu()
         self.status_lbl.setText("Sistem tepsisi ikonu etkinleştirildi.")
+
+    def _sync_tray_menu(self):
+        if self.tray_icon is None:
+            return
+        mode = detect_active_mode()
+        preset = detect_active_blur_preset()
+        mode_labels = {"koyu": "Glass Koyu", "acik": "Glass Açık", "alacakaranlik": "Glass Alacakaranlık"}
+        preset_labels = {"hafif": "Hafif Cam", "dengeli": "Dengeli Cam", "yogun": "Yoğun Cam"}
+        for mid, act in self.tray_mode_actions.items():
+            act.blockSignals(True)
+            act.setChecked(mid == mode)
+            act.blockSignals(False)
+        for pid, act in self.tray_preset_actions.items():
+            act.blockSignals(True)
+            act.setChecked(pid == preset)
+            act.blockSignals(False)
+        p_txt = preset_labels.get(preset, "Özel Cam")
+        self.tray_icon.setToolTip(f"Glass Tema Merkezi — {mode_labels.get(mode, mode)} • {p_txt}")
 
     def _on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HOME = Path.home()
@@ -421,7 +422,128 @@ def build_variant(
     return n_places + n_apps
 
 
-def apply_icon_theme(enabled: bool):
+def notify_icons_and_palette_changed():
+    """Broadcasts KF6/Plasma 6 D-Bus signals so KIconLoader, panels, FancyTasksNG,
+    and Desktop KFilePreviewGenerator folder thumbnails reload live without restarting plasmashell."""
+    cache_file = HOME / ".cache/icon-cache.kcache"
+    if cache_file.exists():
+        try:
+            cache_file.unlink()
+        except Exception:
+            pass
+
+    dbus_send = shutil.which("dbus-send")
+    if dbus_send:
+        # KF6 KIconLoader listens on /KIconLoader interface org.kde.KIconLoader signal iconChanged(int32 group)
+        # Groups: 0=Desktop, 1=Toolbar, 2=MainToolbar, 3=Small, 4=Panel, 5=Dialog
+        for grp in ("0", "1", "2", "3", "4", "5"):
+            subprocess.run(
+                [
+                    dbus_send, "--session", "--type=signal",
+                    "/KIconLoader", "org.kde.KIconLoader.iconChanged",
+                    f"int32:{grp}",
+                ],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        # KGlobalSettings signals: 4=IconChanged, 2=PaletteChanged
+        for change_type in ("4", "2"):
+            subprocess.run(
+                [
+                    dbus_send, "--session", "--type=signal",
+                    "/KGlobalSettings", "org.kde.KGlobalSettings.notifyChange",
+                    f"int32:{change_type}", "int32:0",
+                ],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        return
+
+    busctl = shutil.which("busctl")
+    if busctl:
+        for grp in ("0", "1", "2", "3", "4", "5"):
+            subprocess.run(
+                [busctl, "--user", "emit", "/KIconLoader", "org.kde.KIconLoader", "iconChanged", "i", grp],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        for change_type in ("4", "2"):
+            subprocess.run(
+                [busctl, "--user", "emit", "/KGlobalSettings", "org.kde.KGlobalSettings", "notifyChange", "ii", change_type, "0"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+
+def reload_plasma_theme_live():
+    """Forces Plasma::Theme to re-read updated glass-dark/glass-light colors files live
+    without restarting plasmashell, by briefly bouncing the Plasma desktop theme."""
+    cache_dir = HOME / ".cache"
+    if cache_dir.is_dir():
+        for cf in cache_dir.glob("plasma_theme_glass-*"):
+            try:
+                cf.unlink()
+            except OSError:
+                pass
+
+    apply_dt = shutil.which("plasma-apply-desktoptheme")
+    if not apply_dt:
+        return
+
+    try:
+        active_theme = subprocess.check_output(
+            ["kreadconfig6", "--file", "plasmarc", "--group", "Theme", "--key", "name"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        active_theme = ""
+
+    if active_theme not in ("glass-dark", "glass-light"):
+        return
+
+    # Pick a lightweight fallback theme to bounce through so Plasma::Theme reloads colors from disk
+    temp_candidates = (
+        ("breeze-dark", "default", "glass-light")
+        if active_theme == "glass-dark"
+        else ("breeze-light", "default", "glass-dark")
+    )
+    temp_theme = None
+    for cand in temp_candidates:
+        if (Path("/usr/share/plasma/desktoptheme") / cand).is_dir() or (
+            HOME / ".local/share/plasma/desktoptheme" / cand
+        ).is_dir():
+            temp_theme = cand
+            break
+    if not temp_theme:
+        return
+
+    env = os.environ.copy()
+    if not env.get("WAYLAND_DISPLAY") and not env.get("DISPLAY"):
+        env["QT_QPA_PLATFORM"] = "offscreen"
+
+    subprocess.run(
+        [apply_dt, temp_theme],
+        check=False,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    time.sleep(0.18)
+    subprocess.run(
+        [apply_dt, active_theme],
+        check=False,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def apply_icon_theme(enabled: bool, notify: bool = True):
     try:
         lnf = subprocess.check_output(
             ["kreadconfig6", "--file", "kdeglobals", "--group", "KDE", "--key", "LookAndFeelPackage"],
@@ -455,22 +577,8 @@ def apply_icon_theme(enabled: bool):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    cache_file = HOME / ".cache/icon-cache.kcache"
-    if cache_file.exists():
-        try:
-            cache_file.unlink()
-        except Exception:
-            pass
-    # Notify KDE apps to reload icon cache
-    for q in ("qdbus6", "qdbus-qt6", "qdbus"):
-        if shutil.which(q):
-            subprocess.run(
-                [q, "org.kde.KGlobalSettings", "/KGlobalSettings", "org.kde.KGlobalSettings.notifyChange", "4", "0"],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            break
+    if notify:
+        notify_icons_and_palette_changed()
     print(f"Simge teması uygulandı: {icon_theme}")
 
 
@@ -592,11 +700,11 @@ def _patch_kde_colors_file(path: Path, accent_hex: str):
             "DecorationHover": rgb,
         },
         "Colors:Button": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
-        "Colors:Complementary": {"DecorationFocus": rgb, "DecorationHover": rgb},
-        "Colors:Header": {"DecorationFocus": rgb, "DecorationHover": rgb},
-        "Colors:Tooltip": {"DecorationFocus": rgb, "DecorationHover": rgb},
-        "Colors:View": {"DecorationFocus": rgb, "DecorationHover": rgb},
-        "Colors:Window": {"DecorationFocus": rgb, "DecorationHover": rgb},
+        "Colors:Complementary": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
+        "Colors:Header": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
+        "Colors:Tooltip": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
+        "Colors:View": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
+        "Colors:Window": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
     }
     lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
     out: list[str] = []
@@ -811,6 +919,8 @@ def main():
         recolor_plasma_and_schemes(dk, lt)
         recolor_firefox_chrome(dk, lt)
         sync_kurve_visualizer(dk, lt)
+        reload_plasma_theme_live()
+        notify_icons_and_palette_changed()
         if not skip_login_sync:
             trigger_auto_login_sync()
         print(f"Kvantum, Plasma, Firefox ve Kurve vurgu rengi güncellendi: Dark={dk}, Light={lt}")
@@ -855,7 +965,9 @@ def main():
     if "--ac" in args or "ac" in args:
         ICON_ACCENT_FILE.write_text(json.dumps({"enabled": True}, indent=2), encoding="utf-8")
     if enable:
-        apply_icon_theme(True)
+        apply_icon_theme(True, notify=False)
+    reload_plasma_theme_live()
+    notify_icons_and_palette_changed()
     if not skip_login_sync:
         trigger_auto_login_sync()
 

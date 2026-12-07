@@ -11,10 +11,10 @@ Color=255,255,255
 Color=29,35,43
 
 [Color0Faint]
-Color=68,78,90
+Color=54,64,76
 
 [Color0Intense]
-Color=82,94,108
+Color=64,76,90
 
 [Color1]
 Color=196,68,84
@@ -35,13 +35,13 @@ Color=38,112,68
 Color=58,158,98
 
 [Color3]
-Color=186,108,42
+Color=162,88,20
 
 [Color3Faint]
-Color=154,88,34
+Color=138,74,16
 
 [Color3Intense]
-Color=212,122,52
+Color=184,102,28
 
 [Color4]
 Color=46,112,172
@@ -62,31 +62,31 @@ Color=126,58,118
 Color=174,86,162
 
 [Color6]
-Color=38,134,132
+Color=20,114,114
 
 [Color6Faint]
-Color=30,110,108
+Color=16,96,96
 
 [Color6Intense]
-Color=48,156,154
+Color=28,132,130
 
 [Color7]
-Color=78,90,104
-
-[Color7Faint]
-Color=102,114,128
-
-[Color7Intense]
 Color=48,58,70
 
+[Color7Faint]
+Color=66,76,88
+
+[Color7Intense]
+Color=28,36,46
+
 [Foreground]
-Color=24,30,38
+Color=20,26,34
 
 [ForegroundFaint]
-Color=76,86,98
+Color=58,68,80
 
 [ForegroundIntense]
-Color=12,16,22
+Color=10,14,20
 
 [General]
 Anchor=0.5,0.5

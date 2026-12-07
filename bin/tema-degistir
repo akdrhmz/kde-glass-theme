@@ -23,6 +23,7 @@ case "$MODE" in
         AURORAE="__aurorae__svg__GlassDark"
         CURSOR="Bibata-Modern-Classic"
         KONSOLE_PROFILE="GlassDark.profile"
+        TUI_MODE="dark"
         LNF="org.kadir.glassdark.desktop"
         GTK_PREFER_DARK="1"
         GTK_THEME_NAME="Breeze-Dark"
@@ -41,6 +42,7 @@ case "$MODE" in
         AURORAE="__aurorae__svg__GlassLight"
         CURSOR="Bibata-Modern-Ice"
         KONSOLE_PROFILE="GlassLight.profile"
+        TUI_MODE="light"
         LNF="org.kadir.glasslight.desktop"
         GTK_PREFER_DARK="0"
         GTK_THEME_NAME="Breeze"
@@ -59,6 +61,7 @@ case "$MODE" in
         AURORAE="__aurorae__svg__GlassLight"
         CURSOR="Bibata-Modern-Classic"
         KONSOLE_PROFILE="GlassLight.profile"
+        TUI_MODE="light"
         LNF="org.kadir.glasstwilight.desktop"
         GTK_PREFER_DARK="0"
         GTK_THEME_NAME="Breeze"
@@ -106,8 +109,14 @@ mkdir -p "$HOME/.config/Kvantum" "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"
 # and widgetStyle=kvantum-dark automatically loads GlassDark!
 printf '[General]\ntheme=Glass\n' > "$HOME/.config/Kvantum/kvantum.kvconfig"
 
-plasma-apply-colorscheme "$COLOR_SCHEME" >/dev/null 2>&1 || true
-plasma-apply-colorscheme --accent-color "$ACCENT" >/dev/null 2>&1 || true
+# Ensure Qt tools work even when launched from systemd timers without DISPLAY/WAYLAND_DISPLAY
+QT_RUN_ENV=()
+if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ]]; then
+    QT_RUN_ENV=(env QT_QPA_PLATFORM=offscreen)
+fi
+
+"${QT_RUN_ENV[@]}" plasma-apply-colorscheme "$COLOR_SCHEME" >/dev/null 2>&1 || true
+"${QT_RUN_ENV[@]}" plasma-apply-colorscheme --accent-color "$ACCENT" >/dev/null 2>&1 || true
 kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle "$WIDGET_STYLE"
 kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage "$LNF"
 kwriteconfig6 --file kdeglobals --group Icons --key Theme "$ICON_THEME"
@@ -115,9 +124,31 @@ kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$CURSOR"
 kwriteconfig6 --file ksplashrc --group KSplash --key Engine "KSplashQML"
 kwriteconfig6 --file ksplashrc --group KSplash --key Theme "$LNF"
 
-plasma-apply-desktoptheme "$PLASMA_THEME" >/dev/null 2>&1 || kwriteconfig6 --file plasmarc --group Theme --key name "$PLASMA_THEME"
+rm -f "$HOME/.cache/icon-cache.kcache" "$HOME/.cache/plasma_theme_glass-"*.kcache
+CUR_PLASMA_THEME="$(kreadconfig6 --file plasmarc --group Theme --key name 2>/dev/null || true)"
+if [[ "$CUR_PLASMA_THEME" == "$PLASMA_THEME" ]] && command -v plasma-apply-desktoptheme >/dev/null 2>&1; then
+    TEMP_THEME="default"
+    if [[ "$PLASMA_THEME" == "glass-dark" && -d /usr/share/plasma/desktoptheme/breeze-dark ]]; then
+        TEMP_THEME="breeze-dark"
+    elif [[ "$PLASMA_THEME" == "glass-light" && -d /usr/share/plasma/desktoptheme/breeze-light ]]; then
+        TEMP_THEME="breeze-light"
+    fi
+    "${QT_RUN_ENV[@]}" plasma-apply-desktoptheme "$TEMP_THEME" >/dev/null 2>&1 || true
+    sleep 0.18
+fi
+"${QT_RUN_ENV[@]}" plasma-apply-desktoptheme "$PLASMA_THEME" >/dev/null 2>&1 || kwriteconfig6 --file plasmarc --group Theme --key name "$PLASMA_THEME"
 /usr/libexec/kwin-applywindowdecoration "$AURORAE" >/dev/null 2>&1 || true
 kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$KONSOLE_PROFILE"
+# Apply profile live to open Konsole sessions so TrueColor TUI tools stay readable immediately
+KONSOLE_PROFILE_NAME="${KONSOLE_PROFILE%.profile}"
+QDBUS_BIN="$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || true)"
+if [[ -n "$QDBUS_BIN" ]]; then
+    for svc in $("$QDBUS_BIN" 2>/dev/null | awk '/org\.kde\.konsole/{print $1}'); do
+        for sess in $("$QDBUS_BIN" "$svc" 2>/dev/null | awk '/^\/Sessions\/[0-9]+$/{print $1}'); do
+            "$QDBUS_BIN" "$svc" "$sess" org.kde.konsole.Session.setProfile "$KONSOLE_PROFILE_NAME" >/dev/null 2>&1 || true
+        done
+    done
+fi
 
 for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
     ini="$gtkdir/settings.ini"
@@ -198,7 +229,99 @@ if command -v flatpak >/dev/null 2>&1; then
         --env=GTK_THEME="$FLATPAK_GTK" >/dev/null 2>&1 || true
 fi
 
+# Sync TrueColor TUI tools (agy, opencode, bat, btop) to light/dark mode
+python3 - "$TUI_MODE" <<'PY' 2>/dev/null || true
+import json, os, re, shutil, sys
+from pathlib import Path
+
+mode = sys.argv[1]  # "dark" or "light"
+home = Path.home()
+
+# 1) Antigravity CLI (agy)
+agy_dir = home / ".gemini/antigravity-cli"
+if agy_dir.is_dir():
+    p = agy_dir / "settings.json"
+    data = {}
+    if p.is_file():
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    if data.get("colorScheme") != mode:
+        data["colorScheme"] = mode
+        p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+# 2) OpenCode TUI (theme_mode in state kv.json + default system theme if tui.json missing)
+if shutil.which("opencode") or (home / ".opencode/bin/opencode").is_file() or (home / ".config/opencode").is_dir():
+    kv_dir = home / ".local/state/opencode"
+    kv_dir.mkdir(parents=True, exist_ok=True)
+    kv_path = kv_dir / "kv.json"
+    kv = {}
+    if kv_path.is_file():
+        try:
+            loaded = json.loads(kv_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                kv = loaded
+        except Exception:
+            kv = {}
+    if kv.get("theme_mode") != mode:
+        kv["theme_mode"] = mode
+        kv_path.write_text(json.dumps(kv, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tui_dir = home / ".config/opencode"
+    tui_path = tui_dir / "tui.json"
+    if not tui_path.exists():
+        tui_dir.mkdir(parents=True, exist_ok=True)
+        tui_path.write_text(
+            json.dumps({"$schema": "https://opencode.ai/tui.json", "theme": "system"}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+# 3) bat syntax highlighter
+if shutil.which("bat"):
+    bat_theme = "OneHalfDark" if mode == "dark" else "OneHalfLight"
+    bat_dir = home / ".config/bat"
+    bat_dir.mkdir(parents=True, exist_ok=True)
+    bat_cfg = bat_dir / "config"
+    txt = bat_cfg.read_text(encoding="utf-8", errors="ignore") if bat_cfg.is_file() else ""
+    if re.search(r'(?m)^--theme[=\s].*$', txt):
+        new_txt = re.sub(r'(?m)^--theme[=\s].*$', f'--theme="{bat_theme}"', txt)
+    else:
+        new_txt = (txt.rstrip("\n") + "\n" if txt.strip() else "") + f'--theme="{bat_theme}"\n'
+    if new_txt != txt:
+        bat_cfg.write_text(new_txt, encoding="utf-8")
+
+# 4) btop system monitor (keeps transparent glass background via theme_background = False)
+if shutil.which("btop"):
+    cand = f"/usr/share/btop/themes/{'adwaita-dark' if mode == 'dark' else 'adwaita'}.theme"
+    btop_theme = cand if os.path.isfile(cand) else "TTY"
+    btop_dir = home / ".config/btop"
+    btop_dir.mkdir(parents=True, exist_ok=True)
+    btop_cfg = btop_dir / "btop.conf"
+    txt = btop_cfg.read_text(encoding="utf-8", errors="ignore") if btop_cfg.is_file() else ""
+    for k, v in (("color_theme", f'"{btop_theme}"'), ("theme_background", "False")):
+        if re.search(rf"(?m)^{re.escape(k)}\s*=", txt):
+            txt = re.sub(rf"(?m)^{re.escape(k)}\s*=.*$", f"{k} = {v}", txt)
+        else:
+            txt = (txt.rstrip("\n") + "\n" if txt.strip() else "") + f"{k} = {v}\n"
+    btop_cfg.write_text(txt, encoding="utf-8")
+PY
+
 rm -f "$HOME/.cache/icon-cache.kcache"
+if command -v dbus-send >/dev/null 2>&1; then
+    for grp in 0 1 2 3 4 5; do
+        dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged "int32:$grp" >/dev/null 2>&1 || true
+    done
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 int32:0 >/dev/null 2>&1 || true
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:2 int32:0 >/dev/null 2>&1 || true
+elif command -v busctl >/dev/null 2>&1; then
+    for grp in 0 1 2 3 4 5; do
+        busctl --user emit /KIconLoader org.kde.KIconLoader iconChanged i "$grp" >/dev/null 2>&1 || true
+    done
+    busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0 >/dev/null 2>&1 || true
+    busctl --user emit /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 2 0 >/dev/null 2>&1 || true
+fi
 busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1 || true
 
 echo "Tema değiştirildi: $LABEL"
