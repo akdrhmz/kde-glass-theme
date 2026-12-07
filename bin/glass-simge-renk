@@ -17,6 +17,7 @@ from pathlib import Path
 HOME = Path.home()
 ICONS_DIR = HOME / ".local/share/icons"
 STATE_DIR = HOME / ".local/state/glass-theme"
+KV_BASE_DIR = HOME / ".local/share/glass-theme/kvantum-base"
 ACCENT_FILE = STATE_DIR / "accent.json"
 ICON_ACCENT_FILE = STATE_DIR / "icon-accent.json"
 
@@ -187,12 +188,16 @@ def build_variant(
         colored_names.add(entry.name)
         (dst_places / entry.name).write_text(recolor_svg(txt, accent_hex), encoding="utf-8")
 
-    # Copy symlinks pointing to any of our recolored folder SVGs
+    # Copy ALL symlinks (including chained symlinks like inode-directory.svg -> folder.svg -> default-folder.svg)
     for entry in src_places.iterdir():
         if not entry.is_symlink():
             continue
-        target = os.readlink(entry)
-        if os.path.basename(target) in colored_names:
+        try:
+            resolved_name = entry.resolve().name
+        except Exception:
+            resolved_name = os.path.basename(os.readlink(entry))
+        if resolved_name in colored_names:
+            target = os.readlink(entry)
             dst_link = dst_places / entry.name
             if dst_link.exists() or dst_link.is_symlink():
                 dst_link.unlink()
@@ -261,6 +266,98 @@ def apply_icon_theme(enabled: bool):
     print(f"Simge teması uygulandı: {icon_theme}")
 
 
+def _shade_hex(hex_color: str, factor: float) -> str:
+    h = hex_color.lstrip("#")
+    if len(h) != 6:
+        return hex_color
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    if factor >= 1.0:
+        t = min(1.0, factor - 1.0)
+        r = int(r + (255 - r) * t)
+        g = int(g + (255 - g) * t)
+        b = int(b + (255 - b) * t)
+    else:
+        r = int(r * factor)
+        g = int(g * factor)
+        b = int(b * factor)
+    return f"#{max(0,min(255,r)):02x}{max(0,min(255,g)):02x}{max(0,min(255,b)):02x}"
+
+
+def ensure_kvantum_base():
+    """Stores pristine peach-accent Kvantum templates once so repeated recoloring never drifts."""
+    KV_BASE_DIR.mkdir(parents=True, exist_ok=True)
+    repo_kv = None
+    rp_file = STATE_DIR / "repo-path"
+    if rp_file.is_file():
+        cand = Path(rp_file.read_text(encoding="utf-8").strip()) / "themes/kvantum"
+        if cand.is_dir():
+            repo_kv = cand
+    for name in ("Glass", "GlassLight", "GlassDark"):
+        dst = KV_BASE_DIR / name
+        if (dst / f"{name}.kvconfig").is_file() and (dst / f"{name}.svg").is_file():
+            continue
+        src = None
+        if repo_kv and (repo_kv / name).is_dir():
+            src = repo_kv / name
+        else:
+            for cand_root in (HOME / ".local/share/Kvantum", HOME / ".config/Kvantum"):
+                if (cand_root / name).is_dir():
+                    src = cand_root / name
+                    break
+        if src:
+            if dst.exists():
+                shutil.rmtree(dst)
+            shutil.copytree(src, dst)
+
+
+def recolor_kvantum(dark_hex: str, light_hex: str):
+    """Recolors Glass, GlassLight & GlassDark Kvantum themes while preserving user window opacity."""
+    ensure_kvantum_base()
+    dark_map = {
+        "#e5966a": dark_hex,
+        "#f0a982": _shade_hex(dark_hex, 1.18),
+        "#d48d68": _shade_hex(dark_hex, 0.88),
+        "#9a6b50": _shade_hex(dark_hex, 0.65),
+        "#d47a4a": dark_hex,
+    }
+    light_map = {
+        "#d47a4a": light_hex,
+        "#e5966a": _shade_hex(light_hex, 1.18),
+        "#f0a982": _shade_hex(light_hex, 1.32),
+        "#d9a282": _shade_hex(light_hex, 1.42),
+        "#c86c3c": _shade_hex(light_hex, 0.90),
+        "#a85a32": _shade_hex(light_hex, 0.76),
+    }
+
+    for name, cmap in (("GlassDark", dark_map), ("Glass", light_map), ("GlassLight", light_map)):
+        base_dir = KV_BASE_DIR / name
+        if not base_dir.is_dir():
+            continue
+        # Read user's current reduce_window_opacity if customized
+        cur_red = None
+        for root in (HOME / ".config/Kvantum", HOME / ".local/share/Kvantum"):
+            cur_cfg = root / name / f"{name}.kvconfig"
+            if cur_cfg.is_file():
+                m = re.search(r"(?m)^reduce_window_opacity\s*=\s*(\d+)", cur_cfg.read_text(encoding="utf-8", errors="ignore"))
+                if m:
+                    cur_red = m.group(1)
+                    break
+
+        for ext in (f"{name}.kvconfig", f"{name}.svg"):
+            src_file = base_dir / ext
+            if not src_file.is_file():
+                continue
+            txt = src_file.read_text(encoding="utf-8", errors="ignore")
+            for old_hex, new_hex in cmap.items():
+                txt = re.sub(re.escape(old_hex), new_hex, txt, flags=re.I)
+            if ext.endswith(".kvconfig") and cur_red is not None:
+                txt = re.sub(r"(?m)^reduce_window_opacity\s*=.*$", f"reduce_window_opacity={cur_red}", txt)
+            for root in (HOME / ".config/Kvantum", HOME / ".local/share/Kvantum"):
+                tdir = root / name
+                tdir.mkdir(parents=True, exist_ok=True)
+                (tdir / ext).write_text(txt, encoding="utf-8")
+
+
 def main():
     args = sys.argv[1:]
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -270,16 +367,26 @@ def main():
         apply_icon_theme(False)
         return
 
-    src = find_source_places()
-    if not src:
-        print("Uyarı: Fluent-orange simge paketi bulunamadı.", file=sys.stderr)
-        sys.exit(1)
-
     dk, lt = read_accents()
+    if "--kvantum-only" in args:
+        idx = args.index("--kvantum-only")
+        if idx + 2 < len(args):
+            dk, lt = args[idx + 1], args[idx + 2]
+        recolor_kvantum(dk, lt)
+        print(f"Kvantum vurgu rengi güncellendi: Dark={dk}, Light={lt}")
+        return
+
     if "--renk" in args:
         idx = args.index("--renk")
         if idx + 2 < len(args):
             dk, lt = args[idx + 1], args[idx + 2]
+
+    recolor_kvantum(dk, lt)
+
+    src = find_source_places()
+    if not src:
+        print("Uyarı: Fluent-orange simge paketi bulunamadı.", file=sys.stderr)
+        sys.exit(1)
 
     enable = ("--ac" in args) or ("ac" in args) or ("--renk" in args)
     if not enable and ICON_ACCENT_FILE.is_file():

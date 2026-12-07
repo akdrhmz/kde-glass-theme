@@ -1764,6 +1764,13 @@ class GlassCenterWindow(QMainWindow):
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+        else:
+            subprocess.run(
+                [find_tool("glass-simge-renk"), "--kvantum-only", dark_hex, light_hex],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         self._apply_chrome_style()
         self.status_lbl.setText(f"Vurgu rengi uygulandı: {label or dark_hex} (Koyu {dark_hex} / Açık {light_hex})")
 

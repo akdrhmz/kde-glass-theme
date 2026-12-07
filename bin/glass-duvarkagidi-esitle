@@ -279,15 +279,17 @@ def main():
         apply_accent(dk, lt, mode)
         if cfg.get("sync_clock_color", True):
             tint_anurati_clock(clock_tint, clock_tint)
+        simge_tool = HOME / ".local/bin/glass-simge-renk"
+        icon_en = False
         icon_cfg = STATE_DIR / "icon-accent.json"
         if icon_cfg.is_file():
             try:
-                if json.loads(icon_cfg.read_text(encoding="utf-8")).get("enabled"):
-                    simge_tool = HOME / ".local/bin/glass-simge-renk"
-                    if simge_tool.is_file():
-                        subprocess.run([str(simge_tool), "--renk", dk, lt], check=False)
+                icon_en = bool(json.loads(icon_cfg.read_text(encoding="utf-8")).get("enabled"))
             except Exception:
                 pass
+        if simge_tool.is_file():
+            flag = "--renk" if icon_en else "--kvantum-only"
+            subprocess.run([str(simge_tool), flag, dk, lt], check=False)
         print(f"Vurgu rengi eşitlendi ({kind}): Koyu={dk}, Açık={lt}, Saat={clock_tint}")
 
     if cfg.get("sync_lockscreen") or force:
