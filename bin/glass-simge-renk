@@ -319,6 +319,9 @@ def recolor_kvantum(dark_hex: str, light_hex: str):
         "#d48d68": _shade_hex(dark_hex, 0.88),
         "#9a6b50": _shade_hex(dark_hex, 0.65),
         "#d47a4a": dark_hex,
+        "#0582ff": dark_hex,
+        "#0078f0": dark_hex,
+        "#3176bf": _shade_hex(dark_hex, 0.85),
     }
     light_map = {
         "#d47a4a": light_hex,
@@ -327,6 +330,9 @@ def recolor_kvantum(dark_hex: str, light_hex: str):
         "#d9a282": _shade_hex(light_hex, 1.42),
         "#c86c3c": _shade_hex(light_hex, 0.90),
         "#a85a32": _shade_hex(light_hex, 0.76),
+        "#0582ff": light_hex,
+        "#0078f0": light_hex,
+        "#3176bf": _shade_hex(light_hex, 0.85),
     }
 
     for name, cmap in (("GlassDark", dark_map), ("Glass", light_map), ("GlassLight", light_map)):

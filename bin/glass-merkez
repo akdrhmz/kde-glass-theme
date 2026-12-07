@@ -316,6 +316,7 @@ class ThemePreviewCard(QFrame):
         self.dark_win = dark_win
         self.on_click = on_click
         self.selected = False
+        self.acc_dark, self.acc_light = read_accent_pair()
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setObjectName("ThemeCard")
 
@@ -345,22 +346,34 @@ class ThemePreviewCard(QFrame):
         self.sub_lbl.setObjectName("MutedText")
         layout.addWidget(self.sub_lbl)
 
+    def set_accent(self, acc_dark: str, acc_light: str):
+        self.acc_dark = acc_dark
+        self.acc_light = acc_light
+        self.preview_lbl.setPixmap(self._render_preview(196, 92))
+
     def _render_preview(self, w: int, h: int) -> QPixmap:
         pm = QPixmap(w, h)
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
+        c_dark = QColor(self.acc_dark)
+        c_light = QColor(self.acc_light)
+
         # Background wallpaper gradient
         bg_path = QPainterPath()
         bg_path.addRoundedRect(0, 0, w, h, 10, 10)
         p.setClipPath(bg_path)
         p.fillRect(0, 0, w, h, QColor("#2a3c48"))
-        # Warm floral/sunset accent glow
-        p.setBrush(QColor(229, 150, 106, 150))
+        # Dynamic accent wallpaper glow orbs
+        glow_main = QColor(c_dark)
+        glow_main.setAlpha(155)
+        p.setBrush(glow_main)
         p.setPen(Qt.PenStyle.NoPen)
         p.drawEllipse(w - 62, h - 55, 86, 86)
-        p.setBrush(QColor(125, 181, 176, 110))
+        glow_soft = c_light.lighter(135)
+        glow_soft.setAlpha(105)
+        p.setBrush(glow_soft)
         p.drawEllipse(-20, -18, 80, 80)
 
         # Miniature glass window
@@ -370,9 +383,10 @@ class ThemePreviewCard(QFrame):
         p.setPen(win_border)
         p.drawRoundedRect(24, 12, w - 48, h - 34, 8, 8)
 
-        # Pastel circular window buttons (Aurorae signature)
-        for idx, col in enumerate(("#7db5b0", "#e5a66a", "#e07870")):
-            p.setBrush(QColor(col))
+        # Theme-harmonized circular window buttons
+        dot_cols = (c_dark.lighter(128), c_dark, c_light)
+        for idx, col in enumerate(dot_cols):
+            p.setBrush(col)
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(w - 58 + idx * 10, 18, 6, 6)
 
@@ -380,7 +394,7 @@ class ThemePreviewCard(QFrame):
         side_col = QColor(255, 255, 255, 20) if self.dark_win else QColor(29, 35, 43, 18)
         p.setBrush(side_col)
         p.drawRoundedRect(30, 28, 36, h - 56, 4, 4)
-        p.setBrush(QColor("#e5966a" if self.dark_win else "#d47a4a"))
+        p.setBrush(c_dark if self.dark_win else c_light)
         p.drawRoundedRect(34, 33, 28, 8, 3, 3)
 
         # Floating bottom glass panel
@@ -392,8 +406,9 @@ class ThemePreviewCard(QFrame):
 
         # Dock dots
         p.setPen(Qt.PenStyle.NoPen)
+        dock_accent = c_dark if self.dark_panel else c_light
         for i in range(4):
-            p.setBrush(QColor("#e5966a" if i == 1 else ("#eef2f6" if self.dark_panel else "#2c3540")))
+            p.setBrush(dock_accent if i == 1 else QColor("#eef2f6" if self.dark_panel else "#2c3540"))
             p.drawRoundedRect(w // 2 - 22 + i * 12, h - 14, 7, 6, 2, 2)
 
         p.end()
@@ -1302,10 +1317,29 @@ class GlassCenterWindow(QMainWindow):
     def _toggle_log(self, checked: bool):
         self.log_view.setVisible(checked)
 
+    def _ensure_check_icon(self, fg_hex: str) -> str:
+        cdir = HOME / ".cache/glass-theme"
+        cdir.mkdir(parents=True, exist_ok=True)
+        fname = "check-dark.svg" if fg_hex.lower().startswith("#1") else "check-light.svg"
+        fpath = cdir / fname
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+            f'<path d="M2.2 6.3 L4.8 8.9 L9.8 3.2" fill="none" stroke="{fg_hex}" '
+            'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        )
+        try:
+            if not fpath.is_file() or fpath.read_text(encoding="utf-8") != svg:
+                fpath.write_text(svg, encoding="utf-8")
+        except Exception:
+            pass
+        return str(fpath).replace("\\", "/")
+
     def _apply_chrome_style(self):
         mode = detect_active_mode()
         is_dark = (mode == "koyu")
         acc_dark, acc_light = read_accent_pair()
+        for card in getattr(self, "theme_cards", {}).values():
+            card.set_accent(acc_dark, acc_light)
         if is_dark:
             accent = acc_dark
             accent_hover = QColor(acc_dark).lighter(112).name()
@@ -1316,6 +1350,10 @@ class GlassCenterWindow(QMainWindow):
             muted = "#a3aebc"
             fg = "#eef2f6"
             input_bg = "rgba(15, 19, 25, 0.55)"
+            track_bg = "rgba(255, 255, 255, 0.16)"
+            handle_bg = "#f4f7fb"
+            handle_border = "rgba(255, 255, 255, 0.45)"
+            cb_border = "rgba(255, 255, 255, 0.28)"
         else:
             accent = acc_light
             accent_hover = QColor(acc_light).darker(110).name()
@@ -1326,6 +1364,14 @@ class GlassCenterWindow(QMainWindow):
             muted = "#566270"
             fg = "#1d232b"
             input_bg = "rgba(255, 255, 255, 0.72)"
+            track_bg = "rgba(29, 35, 43, 0.14)"
+            handle_bg = "#ffffff"
+            handle_border = "rgba(29, 35, 43, 0.26)"
+            cb_border = "rgba(29, 35, 43, 0.30)"
+
+        ac = QColor(accent)
+        alert_bg = f"rgba({ac.red()}, {ac.green()}, {ac.blue()}, 0.18)"
+        check_svg = self._ensure_check_icon(accent_fg)
 
         self.setStyleSheet(
             f"""
@@ -1380,7 +1426,7 @@ class GlassCenterWindow(QMainWindow):
                 border-radius: 12px;
             }}
             QFrame#AlertBanner {{
-                background: rgba(229, 150, 106, 0.18);
+                background: {alert_bg};
                 border: 1.5px solid {accent};
                 border-radius: 10px;
             }}
@@ -1433,6 +1479,63 @@ class GlassCenterWindow(QMainWindow):
             }}
             QPushButton#PrimaryButton:hover {{
                 background: {accent_hover};
+            }}
+            QSlider::groove:horizontal {{
+                height: 6px;
+                border-radius: 3px;
+                background: {track_bg};
+            }}
+            QSlider::sub-page:horizontal {{
+                height: 6px;
+                border-radius: 3px;
+                background: {accent};
+            }}
+            QSlider::add-page:horizontal {{
+                height: 6px;
+                border-radius: 3px;
+                background: {track_bg};
+            }}
+            QSlider::handle:horizontal {{
+                background: {handle_bg};
+                border: 1.5px solid {handle_border};
+                width: 15px;
+                height: 15px;
+                margin: -5px 0;
+                border-radius: 8px;
+            }}
+            QSlider::handle:horizontal:hover {{
+                border: 2px solid {accent};
+            }}
+            QSlider::handle:horizontal:pressed {{
+                background: {accent};
+                border: 2px solid {accent};
+            }}
+            QCheckBox {{
+                spacing: 8px;
+            }}
+            QCheckBox::indicator {{
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                border: 1.5px solid {cb_border};
+                background: {input_bg};
+            }}
+            QCheckBox::indicator:hover {{
+                border: 1.5px solid {accent};
+            }}
+            QCheckBox::indicator:checked {{
+                background: {accent};
+                border: 1.5px solid {accent};
+                image: url("{check_svg}");
+            }}
+            QProgressBar {{
+                background: {track_bg};
+                border: none;
+                border-radius: 5px;
+            }}
+            QProgressBar::chunk {{
+                background: {accent};
+                border-radius: 5px;
             }}
             QLineEdit, QListWidget, QPlainTextEdit#LogView {{
                 background: {input_bg};
@@ -1621,6 +1724,7 @@ class GlassCenterWindow(QMainWindow):
             return False
 
     def _refresh_all(self):
+        self._apply_chrome_style()
         self.refresh_state()
         self.check_updates_async()
 
