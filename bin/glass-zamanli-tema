@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""
+Glass Tema Gündüz / Gece Otomatik Geçiş Zamanlayıcısı
+~/.local/state/glass-theme/schedule.json dosyasındaki saatlere göre tema-degistir çalıştırır.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+SCHED_FILE = HOME / ".local/state/glass-theme/schedule.json"
+
+
+def parse_hm(val: str, fallback: int) -> int:
+    try:
+        h, m = val.strip().split(":", 1)
+        return int(h) * 60 + int(m)
+    except Exception:
+        return fallback
+
+
+def current_mode() -> str:
+    try:
+        lnf = subprocess.check_output(
+            ["kreadconfig6", "--file", "kdeglobals", "--group", "KDE", "--key", "LookAndFeelPackage"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        lnf = ""
+    if "glasslight" in lnf:
+        return "acik"
+    if "glasstwilight" in lnf:
+        return "alacakaranlik"
+    return "koyu"
+
+
+def find_tema_degistir() -> str:
+    local = HOME / ".local/bin/tema-degistir"
+    if local.is_file() and os.access(local, os.X_OK):
+        return str(local)
+    return shutil.which("tema-degistir") or "tema-degistir"
+
+
+def main():
+    if not SCHED_FILE.is_file():
+        return
+    try:
+        cfg = json.loads(SCHED_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if not cfg.get("enabled", False):
+        return
+
+    day_min = parse_hm(cfg.get("day_time", "07:30"), 7 * 60 + 30)
+    night_min = parse_hm(cfg.get("night_time", "19:30"), 19 * 60 + 30)
+    day_mode = cfg.get("day_mode", "alacakaranlik")
+    night_mode = cfg.get("night_mode", "koyu")
+
+    now = datetime.now()
+    cur_min = now.hour * 60 + now.minute
+
+    if day_min <= night_min:
+        is_day = day_min <= cur_min < night_min
+    else:
+        is_day = cur_min >= day_min or cur_min < night_min
+
+    target = day_mode if is_day else night_mode
+    if current_mode() != target:
+        subprocess.run([find_tema_degistir(), target], check=False)
+
+
+if __name__ == "__main__":
+    main()

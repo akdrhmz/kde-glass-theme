@@ -4,6 +4,8 @@ Glass Tema Merkezi — KDE Plasma 6 Glass Tema, Giriş Ekranı, GTK & Better Blu
 """
 
 import configparser
+import colorsys
+import datetime
 import json
 import os
 import re
@@ -13,10 +15,11 @@ import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer
-from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
+from PyQt6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -40,8 +43,20 @@ from PyQt6.QtWidgets import (
 
 HOME = Path.home()
 STATE_DIR = HOME / ".local/state/glass-blur"
+THEME_STATE_DIR = HOME / ".local/state/glass-theme"
+ACCENT_FILE = THEME_STATE_DIR / "accent.json"
+SCHEDULE_FILE = THEME_STATE_DIR / "schedule.json"
 EXTRA_CLASSES_FILE = STATE_DIR / "extra-classes"
 DEFAULT_WALLPAPER = HOME / "Pictures/Wallpapers/hummingbird-lily-clean.jpg"
+
+ACCENT_PRESETS = [
+    ("Şeftali", "#e5966a", "#d47a4a"),
+    ("Adaçayı", "#7db5b0", "#4c8f89"),
+    ("Buz Mavisi", "#7eb3e0", "#4a82b5"),
+    ("Lavanta", "#b39ddb", "#7e65b0"),
+    ("Gül Kurusu", "#e0869a", "#bf5d74"),
+    ("Kehribar", "#e6be74", "#b88935"),
+]
 
 
 def find_qdbus():
@@ -129,6 +144,89 @@ def read_kvantum_opacity(mode: str) -> int:
     return 100 - default_red
 
 
+def read_accent_pair() -> tuple[str, str]:
+    if ACCENT_FILE.is_file():
+        try:
+            d = json.loads(ACCENT_FILE.read_text(encoding="utf-8"))
+            dk = d.get("dark", "#e5966a")
+            lt = d.get("light", "#d47a4a")
+            if isinstance(dk, str) and dk.startswith("#") and isinstance(lt, str) and lt.startswith("#"):
+                return dk, lt
+        except Exception:
+            pass
+    return "#e5966a", "#d47a4a"
+
+
+def write_accent_everywhere(dark_hex: str, light_hex: str, mode: str):
+    THEME_STATE_DIR.mkdir(parents=True, exist_ok=True)
+    ACCENT_FILE.write_text(
+        json.dumps({"dark": dark_hex, "light": light_hex}, indent=2),
+        encoding="utf-8",
+    )
+    active_hex = dark_hex if mode == "koyu" else light_hex
+    fg_hex = "#14181e" if mode == "koyu" else "#ffffff"
+    subprocess.run(
+        ["plasma-apply-colorscheme", "--accent-color", active_hex],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    # Write GTK3 & GTK4 accent override CSS (relative import works inside Flatpak too)
+    gtk3_css = (
+        f"@define-color theme_selected_bg_color {active_hex};\n"
+        f"@define-color theme_selected_fg_color {fg_hex};\n"
+        f"button.suggested-action, switch:checked, progressbar progress, scale highlight, selection, *:selected {{\n"
+        f"    background-color: {active_hex};\n"
+        f"    border-color: {active_hex};\n"
+        f"    color: {fg_hex};\n"
+        f"}}\n"
+        f"entry:focus, spinbutton:focus-within {{ border-color: {active_hex}; }}\n"
+    )
+    gtk4_css = (
+        f"@define-color accent_bg_color {active_hex};\n"
+        f"@define-color accent_color {active_hex};\n"
+        f"@define-color accent_fg_color {fg_hex};\n"
+        f":root {{\n"
+        f"    --accent-bg-color: {active_hex};\n"
+        f"    --accent-color: {active_hex};\n"
+        f"    --accent-fg-color: {fg_hex};\n"
+        f"}}\n"
+    )
+    for folder, body in (("gtk-3.0", gtk3_css), ("gtk-4.0", gtk4_css)):
+        gtkdir = HOME / ".config" / folder
+        if gtkdir.is_dir():
+            (gtkdir / "glass-accent.css").write_text(body, encoding="utf-8")
+    set_gtk_blur_enabled(is_gtk_blur_enabled())
+
+
+def extract_accent_from_wallpaper(image_path: str) -> tuple[str, str] | None:
+    img = QImage(image_path)
+    if img.isNull():
+        return None
+    small = img.scaled(48, 48, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation)
+    buckets = {}
+    for y in range(small.height()):
+        for x in range(small.width()):
+            c = small.pixelColor(x, y)
+            h, s, v = colorsys.rgb_to_hsv(c.red() / 255.0, c.green() / 255.0, c.blue() / 255.0)
+            if s < 0.22 or v < 0.18 or v > 0.96:
+                continue
+            b = int(h * 18) % 18
+            weight = s * (1.0 - abs(v - 0.65))
+            buckets[b] = buckets.get(b, [0.0, 0.0])
+            buckets[b][0] += weight
+            buckets[b][1] += h * weight
+    if not buckets:
+        return "#e5966a", "#d47a4a"
+    best = max(buckets.values(), key=lambda x: x[0])
+    hue = (best[1] / best[0]) % 1.0
+    r1, g1, b1 = colorsys.hls_to_rgb(hue, 0.66, 0.62)
+    r2, g2, b2 = colorsys.hls_to_rgb(hue, 0.50, 0.60)
+    dark_hex = f"#{int(r1*255):02x}{int(g1*255):02x}{int(b1*255):02x}"
+    light_hex = f"#{int(r2*255):02x}{int(g2*255):02x}{int(b2*255):02x}"
+    return dark_hex, light_hex
+
+
 def write_kvantum_opacity(mode: str, opacity_pct: int):
     reduction = max(5, min(50, 100 - int(opacity_pct)))
     targets = ["GlassDark"] if mode == "koyu" else ["Glass", "GlassLight"]
@@ -143,6 +241,14 @@ def write_kvantum_opacity(mode: str, opacity_pct: int):
             else:
                 txt = txt.replace("[%General]\n", f"[%General]\nreduce_window_opacity={reduction}\n", 1)
             p.write_text(txt, encoding="utf-8")
+    # Sync matching Aurorae decoration.svg opacity so titlebar & window stay one seamless piece
+    alpha_str = f"{max(50, min(95, int(opacity_pct))) / 100.0:.2f}"
+    aurorae_name = "GlassDark" if mode == "koyu" else "GlassLight"
+    svg_path = HOME / ".local/share/aurorae/themes" / aurorae_name / "decoration.svg"
+    if svg_path.is_file():
+        svg_txt = svg_path.read_text(encoding="utf-8", errors="ignore")
+        svg_txt = re.sub(r'fill-opacity="[0-9.]+"', f'fill-opacity="{alpha_str}"', svg_txt)
+        svg_path.write_text(svg_txt, encoding="utf-8")
 
 
 def is_gtk_blur_enabled():
@@ -175,6 +281,8 @@ def set_gtk_blur_enabled(enabled: bool):
         block = ["/* GLASS-THEME-START */", f"@import '{variant}.css';"]
         if enabled and blur_file.is_file():
             block.append(f"@import '{variant}-blur.css';")
+        if (gtkdir / "glass-accent.css").is_file():
+            block.append("@import 'glass-accent.css';")
         block.append("/* GLASS-THEME-END */")
         css_path.write_text("\n".join(lines) + "\n" + "\n".join(block) + "\n", encoding="utf-8")
 
@@ -465,7 +573,7 @@ class GlassCenterWindow(QMainWindow):
         wl.setContentsMargins(16, 14, 16, 14)
         wl.setSpacing(10)
 
-        w_title = QLabel("Duvar Kağıdı, Kilit & Giriş Ekranı (Plasma Login)")
+        w_title = QLabel("Duvar Kağıdı, Kilit & Giriş Ekranı (Plasma Login / SDDM)")
         w_title.setObjectName("SectionTitle")
         wl.addWidget(w_title)
 
@@ -507,6 +615,89 @@ class GlassCenterWindow(QMainWindow):
         w_body.addLayout(w_right, 1)
         wl.addLayout(w_body)
         lay.addWidget(wall_card)
+
+        # Accent color & Day/Night schedule side-by-side cards
+        extras_row = QHBoxLayout()
+        extras_row.setSpacing(12)
+
+        # Accent picker card
+        acc_card = QFrame()
+        acc_card.setObjectName("GlassCard")
+        al = QVBoxLayout(acc_card)
+        al.setContentsMargins(14, 12, 14, 12)
+        al.setSpacing(8)
+        at = QLabel("Vurgu Rengi (KDE & GTK)")
+        at.setObjectName("SectionTitle")
+        al.addWidget(at)
+
+        sw_row = QHBoxLayout()
+        sw_row.setSpacing(8)
+        for name, dk, lt in ACCENT_PRESETS:
+            sw = QPushButton()
+            sw.setFixedSize(26, 26)
+            sw.setCursor(Qt.CursorShape.PointingHandCursor)
+            sw.setToolTip(f"{name} ({dk} / {lt})")
+            sw.setStyleSheet(
+                f"QPushButton {{ background: {dk}; border-radius: 13px; border: 2px solid rgba(255,255,255,0.35); }}"
+                f"QPushButton:hover {{ border: 2px solid #ffffff; }}"
+            )
+            sw.clicked.connect(lambda _c, d=dk, l=lt, n=name: self.apply_custom_accent(d, l, n))
+            sw_row.addWidget(sw)
+        sw_row.addStretch()
+        al.addLayout(sw_row)
+
+        wall_acc_btn = QPushButton("Duvar Kağıdından Otomatik Renk Çek")
+        wall_acc_btn.setIcon(QIcon.fromTheme("color-picker"))
+        wall_acc_btn.clicked.connect(self.extract_wallpaper_accent)
+        al.addWidget(wall_acc_btn)
+        al.addStretch()
+        extras_row.addWidget(acc_card, 1)
+
+        # Day/Night schedule card
+        sch_card = QFrame()
+        sch_card.setObjectName("GlassCard")
+        sl = QVBoxLayout(sch_card)
+        sl.setContentsMargins(14, 12, 14, 12)
+        sl.setSpacing(8)
+        st = QLabel("Otomatik Gündüz / Gece Geçişi")
+        st.setObjectName("SectionTitle")
+        sl.addWidget(st)
+
+        self.sched_cb = QCheckBox("Belirlenen saatlerde temayı otomatik değiştir")
+        sl.addWidget(self.sched_cb)
+
+        sgrid = QGridLayout()
+        sgrid.setHorizontalSpacing(8)
+        sgrid.setVerticalSpacing(5)
+        self.day_time_in = QLineEdit("07:30")
+        self.day_time_in.setFixedWidth(64)
+        self.day_mode_cb = QComboBox()
+        self.day_mode_cb.addItem("Alacakaranlık", "alacakaranlik")
+        self.day_mode_cb.addItem("Glass Açık", "acik")
+        self.day_mode_cb.addItem("Glass Koyu", "koyu")
+
+        self.night_time_in = QLineEdit("19:30")
+        self.night_time_in.setFixedWidth(64)
+        self.night_mode_cb = QComboBox()
+        self.night_mode_cb.addItem("Glass Koyu", "koyu")
+        self.night_mode_cb.addItem("Alacakaranlık", "alacakaranlik")
+        self.night_mode_cb.addItem("Glass Açık", "acik")
+
+        sgrid.addWidget(QLabel("Gündüz:"), 0, 0)
+        sgrid.addWidget(self.day_time_in, 0, 1)
+        sgrid.addWidget(self.day_mode_cb, 0, 2)
+        sgrid.addWidget(QLabel("Gece:"), 1, 0)
+        sgrid.addWidget(self.night_time_in, 1, 1)
+        sgrid.addWidget(self.night_mode_cb, 1, 2)
+        sl.addLayout(sgrid)
+
+        sch_save = QPushButton("Zamanlayıcıyı Kaydet")
+        sch_save.setObjectName("PrimaryButton")
+        sch_save.clicked.connect(self.save_daynight_schedule)
+        sl.addWidget(sch_save)
+        extras_row.addWidget(sch_card, 1)
+
+        lay.addLayout(extras_row)
 
         # Quick desktop actions
         quick_card = QFrame()
@@ -970,6 +1161,38 @@ class GlassCenterWindow(QMainWindow):
         gl.addLayout(grow)
         lay.addWidget(g_card)
 
+        # 3) Backup & Safe Rollback to Stock Breeze Card
+        bk_card = QFrame()
+        bk_card.setObjectName("GlassCard")
+        bkl = QVBoxLayout(bk_card)
+        bkl.setContentsMargins(16, 14, 16, 14)
+        bkl.setSpacing(8)
+        bkt = QLabel("Yedekleme & Güvenli Geri Dönüş")
+        bkt.setObjectName("SectionTitle")
+        bkl.addWidget(bkt)
+        bkd = QLabel(
+            "Mevcut tüm KDE/Glass ayarlarını tek tıkla ev dizinine arşivleyebilir veya istersen standart KDE Breeze görünümüne güvenle dönebilirsin."
+        )
+        bkd.setWordWrap(True)
+        bkd.setObjectName("MutedText")
+        bkl.addWidget(bkd)
+
+        bk_row = QHBoxLayout()
+        bk_row.setSpacing(8)
+        btn_backup = QPushButton("KDE Ayarlarını Şimdi Yedekle")
+        btn_backup.setIcon(QIcon.fromTheme("document-save-as"))
+        btn_backup.clicked.connect(self.backup_kde_settings)
+
+        btn_breeze = QPushButton("Standart KDE Breeze'e Dön")
+        btn_breeze.setIcon(QIcon.fromTheme("edit-undo"))
+        btn_breeze.clicked.connect(self.confirm_restore_breeze)
+
+        bk_row.addWidget(btn_backup)
+        bk_row.addStretch()
+        bk_row.addWidget(btn_breeze)
+        bkl.addLayout(bk_row)
+        lay.addWidget(bk_card)
+
         lay.addStretch()
         return self._wrap_scroll(page)
 
@@ -984,9 +1207,10 @@ class GlassCenterWindow(QMainWindow):
     def _apply_chrome_style(self):
         mode = detect_active_mode()
         is_dark = (mode == "koyu")
+        acc_dark, acc_light = read_accent_pair()
         if is_dark:
-            accent = "#e5966a"
-            accent_hover = "#f0a982"
+            accent = acc_dark
+            accent_hover = QColor(acc_dark).lighter(112).name()
             accent_fg = "#14181e"
             card_bg = "rgba(255, 255, 255, 0.05)"
             nav_bg = "rgba(255, 255, 255, 0.04)"
@@ -995,8 +1219,8 @@ class GlassCenterWindow(QMainWindow):
             fg = "#eef2f6"
             input_bg = "rgba(15, 19, 25, 0.55)"
         else:
-            accent = "#d47a4a"
-            accent_hover = "#c46c3e"
+            accent = acc_light
+            accent_hover = QColor(acc_light).darker(110).name()
             accent_fg = "#ffffff"
             card_bg = "rgba(255, 255, 255, 0.52)"
             nav_bg = "rgba(255, 255, 255, 0.42)"
@@ -1243,6 +1467,23 @@ class GlassCenterWindow(QMainWindow):
         self._set_checkbox_silent(
             self.upd_timer_cb, self._is_unit_active("glass-update-check.timer")
         )
+        # Load Day/Night schedule UI
+        if SCHEDULE_FILE.is_file():
+            try:
+                sc = json.loads(SCHEDULE_FILE.read_text(encoding="utf-8"))
+                self.sched_cb.setChecked(bool(sc.get("enabled", False)))
+                self.day_time_in.setText(sc.get("day_time", "07:30"))
+                self.night_time_in.setText(sc.get("night_time", "19:30"))
+                idx_d = self.day_mode_cb.findData(sc.get("day_mode", "alacakaranlik"))
+                if idx_d >= 0:
+                    self.day_mode_cb.setCurrentIndex(idx_d)
+                idx_n = self.night_mode_cb.findData(sc.get("night_mode", "koyu"))
+                if idx_n >= 0:
+                    self.night_mode_cb.setCurrentIndex(idx_n)
+            except Exception:
+                pass
+        else:
+            self.sched_cb.setChecked(self._is_unit_active("glass-daynight.timer"))
 
     def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
         cb.blockSignals(True)
@@ -1390,6 +1631,87 @@ class GlassCenterWindow(QMainWindow):
             "GitHub'dan Glass Tema güncelleniyor...",
             after=lambda _c: QTimer.singleShot(500, self.check_updates_async),
         )
+
+    def apply_custom_accent(self, dark_hex: str, light_hex: str, label: str = ""):
+        mode = detect_active_mode()
+        write_accent_everywhere(dark_hex, light_hex, mode)
+        self._apply_chrome_style()
+        self.status_lbl.setText(f"Vurgu rengi uygulandı: {label or dark_hex} (Koyu {dark_hex} / Açık {light_hex})")
+
+    def extract_wallpaper_accent(self):
+        path = self.wall_input.text().strip() or detect_wallpaper()
+        if not path or not os.path.isfile(path):
+            QMessageBox.warning(self, "Duvar Kağıdı Yok", "Önce geçerli bir duvar kağıdı seçmelisin.")
+            return
+        res = extract_accent_from_wallpaper(path)
+        if not res:
+            QMessageBox.warning(self, "Okunamadı", "Duvar kağıdı görseli analiz edilemedi.")
+            return
+        self.apply_custom_accent(res[0], res[1], "Duvar Kağıdı")
+
+    def save_daynight_schedule(self):
+        dt = self.day_time_in.text().strip()
+        nt = self.night_time_in.text().strip()
+        if not re.match(r"^\d{1,2}:\d{2}$", dt) or not re.match(r"^\d{1,2}:\d{2}$", nt):
+            QMessageBox.warning(self, "Geçersiz Saat", "Saatleri SS:DD biçiminde gir (örnek: 07:30 ve 19:30).")
+            return
+        enabled = self.sched_cb.isChecked()
+        THEME_STATE_DIR.mkdir(parents=True, exist_ok=True)
+        cfg = {
+            "enabled": enabled,
+            "day_time": dt,
+            "day_mode": self.day_mode_cb.currentData(),
+            "night_time": nt,
+            "night_mode": self.night_mode_cb.currentData(),
+        }
+        SCHEDULE_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+        if enabled:
+            subprocess.run(["systemctl", "--user", "enable", "--now", "glass-daynight.timer"], check=False)
+            self.run_cmd([find_tool("glass-zamanli-tema")], f"Gündüz/Gece zamanlayıcısı kaydedildi ({dt} / {nt})...")
+        else:
+            subprocess.run(["systemctl", "--user", "disable", "--now", "glass-daynight.timer"], check=False)
+            self.status_lbl.setText("Gündüz/Gece otomatik geçişi kapatıldı.")
+
+    def backup_kde_settings(self):
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+        out_path = str(HOME / f"kde-glass-yedek-{stamp}.tar.gz")
+        cmd = [
+            "tar", "-czf", out_path, "--ignore-failed-read", "-C", str(HOME),
+            ".config/kdeglobals", ".config/kwinrc", ".config/kwinrulesrc", ".config/plasmarc",
+            ".config/plasma-org.kde.plasma.desktop-appletsrc", ".config/plasmashellrc",
+            ".config/kcminputrc", ".config/konsolerc", ".config/krunnerrc", ".config/kscreenlockerrc",
+            ".config/ksplashrc", ".config/Kvantum", ".config/gtk-3.0", ".config/gtk-4.0",
+            ".local/share/plasma", ".local/share/color-schemes", ".local/share/aurorae",
+            ".local/state/glass-theme", ".local/state/glass-blur",
+        ]
+        self.run_cmd(
+            cmd,
+            "KDE ayarları yedekleniyor...",
+            after=lambda c: self.status_lbl.setText(f"Yedek kaydedildi: {out_path}") if c == 0 else None,
+        )
+
+    def confirm_restore_breeze(self):
+        ans = QMessageBox.question(
+            self,
+            "Standart KDE Breeze'e Dön",
+            "Glass Koyu/Açık teması, Better Blur DX ve GTK cam katmanı kapatılıp standart KDE Breeze Koyu görünümüne dönülsün mü?",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        script = (
+            'set -euo pipefail; '
+            'systemctl --user disable --now glass-daynight.timer >/dev/null 2>&1 || true; '
+            f'"{find_tool("glass-blur")}" kaldir >/dev/null 2>&1 || true; '
+            'plasma-apply-lookandfeel -a org.kde.breezedark.desktop >/dev/null 2>&1 || true; '
+            'kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle breeze; '
+            '/usr/libexec/kwin-applywindowdecoration org.kde.breeze >/dev/null 2>&1 || true; '
+            'for f in "$HOME/.config/gtk-3.0/gtk.css" "$HOME/.config/gtk-4.0/gtk.css"; do '
+            '  [[ -f "$f" ]] && python3 -c "import re,sys; p=sys.argv[1]; s=open(p).read(); s=re.sub(r\\"\\n?/\\* GLASS-THEME-START \\*/.*?/\\* GLASS-THEME-END \\*/\\n?\\", \\"\\n\\", s, flags=re.S); open(p, \\"w\\").write(s)" "$f"; '
+            'done; '
+            'busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1 || true'
+        )
+        self.run_cmd(["bash", "-c", script], "Standart KDE Breeze'e dönülüyor...")
 
     def confirm_logout(self):
         ans = QMessageBox.question(

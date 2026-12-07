@@ -1,0 +1,7 @@
+[Unit]
+Description=Glass Tema Gündüz / Gece Otomatik Tema Geçişi
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/glass-zamanli-tema

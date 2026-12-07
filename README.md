@@ -17,8 +17,8 @@ cd kde-glass-theme
 *(Better Blur DX olmadan sadece ana tema + panel + giriş ekranı kurmak istersen `--blur` olmadan `./kur.sh --hepsi` çalıştırabilirsin.)*
 
 > **Notlar:**
-> - Kurulum sırasında sistem paketleri (`kvantum`, `breeze-gtk`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `haruna`, `jetbrains-mono-fonts-all`, `plasma-applet-appgrid`), giriş ekranı (`plasmalogin`) ve Better Blur DX için birkaç kez yetkilendirme şifresi sorar.
-> - `--login` adımı KDE'nin yeni `plasmalogin` yöneticisini (Fedora 44+ / Plasma 6.6+) hedefler; `SDDM` kullanan sistemlerde `--login` atlanabilir.
+> - Kurulum sırasında sistem paketleri (`kvantum`, `breeze-gtk`, `python3-pyqt6`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `haruna`, `jetbrains-mono-fonts-all`, `plasma-applet-appgrid`), giriş ekranı (`plasmalogin` veya `SDDM`) ve Better Blur DX için birkaç kez yetkilendirme şifresi sorar.
+> - `--login` adımı sistemde aktif giriş yöneticisini (**Plasma Login** veya **SDDM**) otomatik algılar; Fedora 44+/45'te `plasmalogin`, Arch/Kubuntu/openSUSE/Fedora 43'te `SDDM` (Breeze Blur + Glass tema eşitlemesi) yapılandırır.
 > - Kurulum bittikten sonra **AppGrid Launcher**, **Kvantum** ve **Better Blur DX** tüm uygulamalarda tam otursun diye bir kez oturumu kapatıp açman önerilir.
 > - Başlangıç temasını farklı seçmek istersen: `./kur.sh --hepsi --blur --mod alacakaranlik` (veya `acik` / `koyu`).
 
@@ -29,7 +29,7 @@ cd kde-glass-theme
 | `./kur.sh` | Yalnızca temalar, plasmoidler, kapatma/açılış (logout/splash) ekranları, fontlar, duvar kağıdı, tarayıcı uyumu ve KWin kurallarını kurar (`sudo` gerekmez) |
 | `./kur.sh --deps` | RPM paketleri (`kvantum`, `breeze-gtk`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `jetbrains-mono-fonts-all`, `haruna`), **AppGrid Launcher** (`scujas/plasma-applet-appgrid` COPR), **Fluent Orange** simgeler, **Bibata Modern** imleçler, Flatpak tema uzantıları ve Türkçe **Fancy Tasks NG** kurar |
 | `./kur.sh --panel` | Mevcut alt panelin yerine yüzen cam alt paneli (`AppGrid` + `Kurve Görselleştirici` + `Fancy Tasks NG` + `Ev Klasörü` + `Sistem Tepsisi` + `Saat`) ve sağ üst **Anurati Türkçe Saat** düzenini otomatik uygular |
-| `./kur.sh --login` | `Plasma Login` giriş ekranı duvar kağıdını, Glass temasını, Kvantum dosyalarını ve Fluent simge bağlarını eşitler |
+| `./kur.sh --login` | Aktif giriş yöneticisini (`Plasma Login` veya `SDDM`) otomatik algılayıp duvar kağıdı, Glass teması, Kvantum, Fluent simge ve Bibata imleç ayarlarını eşitler |
 | `./kur.sh --blur` | **Better Blur DX** + Sistem Ayarları (`kcmshell6` dahil) / Keşfet / Sistem Gözlemcisi / Bilgi Merkezi / Elisa / KCalc / Firefox / Edge / **GTK3 & GTK4/Libadwaita** buzlu camı ve otomatik KWin güncelleme izleyicisini (`glass-blur`) kurar |
 | `./kur.sh --hepsi` | Ana paketin tümünü tek seferde kurar (`--deps` + `--panel` + `--login`) |
 | `./kur.sh --hepsi --blur` | Ana paket + **Better Blur DX** dahil her şeyi birebir kurar |
@@ -62,9 +62,9 @@ cd kde-glass-theme
 - **Sağ Üst Anurati Türkçe Saat (`org.kde.plasma.bettermodernclock`):** `Anurati` + `Poppins` fontlarıyla şeftali tonlarında gün ve tarih (`CUMARTESİ / 05 ARALIK 2026`), ekran çözünürlüğüne ve ölçeğine göre sağ üste dinamik yerleşir.
 
 ### 4. Tarayıcı, Giriş/Çıkış/Açılış Ekranı & Flatpak Uyumu
-- **Glass Giriş (`Plasma Login`), Kilit, Açılış (`Splash`) ve Kapatma (`Logout`) Ekranları:** Aynı duvar kağıdı, buzlu cam kartlar ve eksiksiz Fluent Orange sistem simgeleri. Duvar kağıdını değiştirdiğinde giriş + kilit + splash ekranlarını tek komutla eşitlemek için:
+- **Glass Giriş (`Plasma Login` & `SDDM`), Kilit, Açılış (`Splash`) ve Kapatma (`Logout`) Ekranları:** Aynı duvar kağıdı, buzlu cam kartlar ve eksiksiz Fluent Orange sistem simgeleri. Hem yeni `plasmalogin` (Fedora 44/45+) hem de `SDDM` (Arch, Kubuntu, openSUSE vb.) otomatik desteklenir. Duvar kağıdını değiştirdiğinde giriş + kilit + splash ekranlarını tek komutla eşitlemek için:
   ```bash
-  glass-login-uygula --mod koyu   # veya: glass-login-uygula /yol/yeni-duvarkagidi.jpg
+  glass-login-uygula --mod koyu   # veya: glass-login-uygula --dm sddm /yol/yeni-duvarkagidi.jpg
   ```
 - **Firefox:** `userChrome.css` ve `user.js` ile otomatik Koyu/Açık cam renk uyumu ve yerel KDE Dolphin dosya seçici.
 - **Microsoft Edge Beta:** Yerel Wayland + GTK4 sistem teması uyumlu `.desktop` başlatıcısı.
@@ -116,10 +116,10 @@ Ayrıntılı uygulama listesi için: [`extras/better-blur/README.md`](extras/bet
 ## Hızlı Tema Geçişi & Grafik Arayüz (**Glass Tema Merkezi**)
 
 Uygulama menüsünden (AppGrid / KRunner) **"Glass Tema Merkezi"** aratarak (veya `glass-merkez`) tüm ayarları grafik arayüzden yönetebilirsin:
-- **Tema & Duvar Kağıdı:** `Glass Koyu` / `Glass Açık` / `Alacakaranlık` önizleme kartlarıyla tek tıkla geçiş, duvar kağıdı seçici ve **Masaüstü + Kilit + Plasma Login** tek tuşla eşitleme.
-- **Buzlu Cam & Blur:** Canlı KWin / Better Blur DX / ABI durumu, tek tıkla kur/güncelle/kaldır, **Bulanıklık Gücü & Kumlanma** kaydırıcıları ve **GTK3/GTK4 buzlu cam** aç/kapat anahtarı.
+- **Tema & Duvar Kağıdı:** `Glass Koyu` / `Glass Açık` / `Alacakaranlık` önizleme kartlarıyla tek tıkla geçiş, duvar kağıdı seçici ve **Masaüstü + Kilit + Giriş Ekranı (Plasma Login / SDDM)** tek tuşla eşitleme; **6 pastel vurgu rengi + duvar kağıdından otomatik renk çekme**; **Otomatik Gündüz/Gece tema zamanlayıcısı**.
+- **Buzlu Cam & Blur:** Canlı KWin / Better Blur DX / ABI durumu, tek tıkla kur/güncelle/kaldır, **Hafif / Dengeli / Yoğun Cam** hazır profilleri, **Kvantum + Aurorae eşzamanlı opaklık** dahil 3 gruplu hizalı kaydırıcılar (her satırda varsayılan değer ve tekil `↺` sıfırlama) ve **GTK3/GTK4 buzlu cam** aç/kapat anahtarı.
 - **Uygulama Listesi:** Listede olmayan bir GTK/Flatpak uygulamasına buzlu cam eklemek için **"Pencereye Tıklayıp Seç"** aracı.
-- **Güncelleme & Bakım:** KWin sürüm uyumsuzluğu veya GitHub'da yeni Glass Tema sürümü çıktığında üst uyarı bandı + masaüstü bildirimi (`glass-update-check.timer`, yeni sürüm başına tek bildirim), tek tıkla **KWin Eşitle / Kaynaktan Derle / Otomatik Derleme Hazırla** (`kwin-devel`), **GitHub'dan Güncelle** ve onaylı **Oturumu Kapat** seçenekleri.
+- **Güncelleme & Bakım:** KWin sürüm uyumsuzluğu veya GitHub'da yeni Glass Tema sürümü çıktığında üst uyarı bandı + masaüstü bildirimi (`glass-update-check.timer`, yeni sürüm başına tek bildirim), tek tıkla **KWin Eşitle / Kaynaktan Derle / Otomatik Derleme Hazırla** (`kwin-devel`), **GitHub'dan Güncelle**, **KDE Ayar Yedekleme**, **Standart KDE Breeze'e Güvenli Geri Dönüş** ve onaylı **Oturumu Kapat** seçenekleri.
 
 Terminalden hızlı geçiş için:
 

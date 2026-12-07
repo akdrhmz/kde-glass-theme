@@ -104,6 +104,9 @@ install -m 755 "$REPO_DIR/bin/glass-merkez" "$HOME/.local/bin/glass-merkez"
 if [[ -f "$REPO_DIR/bin/glass-guncelleme-kontrol" ]]; then
     install -m 755 "$REPO_DIR/bin/glass-guncelleme-kontrol" "$HOME/.local/bin/glass-guncelleme-kontrol"
 fi
+if [[ -f "$REPO_DIR/bin/glass-zamanli-tema" ]]; then
+    install -m 755 "$REPO_DIR/bin/glass-zamanli-tema" "$HOME/.local/bin/glass-zamanli-tema"
+fi
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/glass-merkez.desktop" > "$HOME/.local/share/applications/glass-merkez.desktop"
 
@@ -115,6 +118,8 @@ fi
 if [[ -d "$REPO_DIR/extras/systemd" ]]; then
     cp -a "$REPO_DIR/extras/systemd/glass-update-check.service" "$HOME/.config/systemd/user/"
     cp -a "$REPO_DIR/extras/systemd/glass-update-check.timer" "$HOME/.config/systemd/user/"
+    cp -a "$REPO_DIR/extras/systemd/glass-daynight.service" "$HOME/.config/systemd/user/" 2>/dev/null || true
+    cp -a "$REPO_DIR/extras/systemd/glass-daynight.timer" "$HOME/.config/systemd/user/" 2>/dev/null || true
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     systemctl --user enable --now glass-update-check.timer >/dev/null 2>&1 || true
 fi

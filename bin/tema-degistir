@@ -73,6 +73,21 @@ case "$MODE" in
         ;;
 esac
 
+# Preserve user's custom Glass accent color if configured via Glass Tema Merkezi
+ACCENT_FILE="$HOME/.local/state/glass-theme/accent.json"
+if [[ -f "$ACCENT_FILE" ]]; then
+    CUSTOM_ACCENT="$(python3 - "$ACCENT_FILE" "$GTK_PREFER_DARK" <<'PY' 2>/dev/null || true
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+key = "dark" if sys.argv[2] == "1" else "light"
+val = d.get(key, "")
+if isinstance(val, str) and val.startswith("#") and len(val) == 7:
+    print(val)
+PY
+)"
+    [[ -n "$CUSTOM_ACCENT" ]] && ACCENT="$CUSTOM_ACCENT"
+fi
+
 mkdir -p "$HOME/.config/Kvantum" "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"
 
 # Base Kvantum theme stays 'Glass' so widgetStyle=kvantum loads Glass (Light)
@@ -147,6 +162,9 @@ block = [
 ]
 if blur_active.lower() == "true" and os.path.exists(blur_file):
     block.append(f"@import '{variant}-blur.css';")
+accent_css = os.path.join(os.path.dirname(css_path), "glass-accent.css")
+if os.path.exists(accent_css):
+    block.append("@import 'glass-accent.css';")
 block.append("/* GLASS-THEME-END */")
 
 out = "\n".join(lines) + "\n" + "\n".join(block) + "\n"

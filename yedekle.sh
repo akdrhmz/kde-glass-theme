@@ -45,6 +45,9 @@ fi
 if [[ -f "$HOME/.local/bin/glass-guncelleme-kontrol" ]]; then
     cp -a "$HOME/.local/bin/glass-guncelleme-kontrol" "$REPO_DIR/bin/glass-guncelleme-kontrol"
 fi
+if [[ -f "$HOME/.local/bin/glass-zamanli-tema" ]]; then
+    cp -a "$HOME/.local/bin/glass-zamanli-tema" "$REPO_DIR/bin/glass-zamanli-tema"
+fi
 if [[ -f "$HOME/.local/share/applications/glass-merkez.desktop" ]]; then
     sed "s|$HOME|__HOME__|g" "$HOME/.local/share/applications/glass-merkez.desktop" > "$REPO_DIR/bin/glass-merkez.desktop"
 fi

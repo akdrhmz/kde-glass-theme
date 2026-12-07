@@ -1,0 +1,10 @@
+[Unit]
+Description=Glass Tema Gündüz / Gece Zamanlayıcısı
+
+[Timer]
+OnStartupSec=45s
+OnUnitActiveSec=10min
+Persistent=false
+
+[Install]
+WantedBy=timers.target
