@@ -117,6 +117,34 @@ def detect_wallpaper():
     return str(DEFAULT_WALLPAPER) if DEFAULT_WALLPAPER.is_file() else ""
 
 
+def read_kvantum_opacity(mode: str) -> int:
+    name = "GlassDark" if mode == "koyu" else "Glass"
+    default_red = 32 if mode == "koyu" else 24
+    for base in (HOME / ".config/Kvantum", HOME / ".local/share/Kvantum"):
+        p = base / name / f"{name}.kvconfig"
+        if p.is_file():
+            m = re.search(r"(?m)^reduce_window_opacity\s*=\s*(\d+)", p.read_text(encoding="utf-8", errors="ignore"))
+            if m:
+                return max(50, min(95, 100 - int(m.group(1))))
+    return 100 - default_red
+
+
+def write_kvantum_opacity(mode: str, opacity_pct: int):
+    reduction = max(5, min(50, 100 - int(opacity_pct)))
+    targets = ["GlassDark"] if mode == "koyu" else ["Glass", "GlassLight"]
+    for base in (HOME / ".config/Kvantum", HOME / ".local/share/Kvantum"):
+        for name in targets:
+            p = base / name / f"{name}.kvconfig"
+            if not p.is_file():
+                continue
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            if re.search(r"(?m)^reduce_window_opacity\s*=", txt):
+                txt = re.sub(r"(?m)^reduce_window_opacity\s*=.*$", f"reduce_window_opacity={reduction}", txt)
+            else:
+                txt = txt.replace("[%General]\n", f"[%General]\nreduce_window_opacity={reduction}\n", 1)
+            p.write_text(txt, encoding="utf-8")
+
+
 def is_gtk_blur_enabled():
     css = HOME / ".config/gtk-3.0/gtk.css"
     if not css.is_file():
@@ -641,17 +669,61 @@ class GlassCenterWindow(QMainWindow):
         s4_row.addWidget(self.sys_opa_inact_val)
         tl.addLayout(s4_row)
 
+        # Browser opacity sliders (Firefox & Edge)
+        s5_row = QHBoxLayout()
+        s5_row.addWidget(QLabel("Tarayıcılar Opaklığı (Firefox/Edge — Aktif):"))
+        self.brw_opa_act_val = QLabel("%94")
+        self.brw_opa_act_val.setObjectName("CardTitle")
+        self.brw_opa_act_slider = QSlider(Qt.Orientation.Horizontal)
+        self.brw_opa_act_slider.setRange(75, 100)
+        self.brw_opa_act_slider.setValue(94)
+        self.brw_opa_act_slider.valueChanged.connect(lambda v: self.brw_opa_act_val.setText(f"%{v}"))
+        s5_row.addWidget(self.brw_opa_act_slider, 1)
+        s5_row.addWidget(self.brw_opa_act_val)
+        tl.addLayout(s5_row)
+
+        s6_row = QHBoxLayout()
+        s6_row.addWidget(QLabel("Tarayıcılar Opaklığı (Firefox/Edge — Pasif):"))
+        self.brw_opa_inact_val = QLabel("%88")
+        self.brw_opa_inact_val.setObjectName("CardTitle")
+        self.brw_opa_inact_slider = QSlider(Qt.Orientation.Horizontal)
+        self.brw_opa_inact_slider.setRange(70, 100)
+        self.brw_opa_inact_slider.setValue(88)
+        self.brw_opa_inact_slider.valueChanged.connect(lambda v: self.brw_opa_inact_val.setText(f"%{v}"))
+        s6_row.addWidget(self.brw_opa_inact_slider, 1)
+        s6_row.addWidget(self.brw_opa_inact_val)
+        tl.addLayout(s6_row)
+
+        # Kvantum (Dolphin, Kate, Ark, etc.) opacity slider
+        s7_row = QHBoxLayout()
+        s7_row.addWidget(QLabel("Kvantum Uygulamaları (Dolphin/Kate vb. — yeni pencere):"))
+        self.kv_opa_val = QLabel("%68")
+        self.kv_opa_val.setObjectName("CardTitle")
+        self.kv_opa_slider = QSlider(Qt.Orientation.Horizontal)
+        self.kv_opa_slider.setRange(50, 95)
+        self.kv_opa_slider.setValue(68)
+        self.kv_opa_slider.valueChanged.connect(lambda v: self.kv_opa_val.setText(f"%{v}"))
+        s7_row.addWidget(self.kv_opa_slider, 1)
+        s7_row.addWidget(self.kv_opa_val)
+        tl.addLayout(s7_row)
+
         self.gtk_blur_cb = QCheckBox(
-            "GTK3 & GTK4/Libadwaita uygulamalarında yarı saydam buzlu camı aç (yalnızca arka plan, yazılar net)"
+            "GTK3 && GTK4/Libadwaita uygulamalarında yarı saydam buzlu camı aç (yalnızca arka plan, yazılar net)"
         )
         tl.addWidget(self.gtk_blur_cb)
 
         save_row = QHBoxLayout()
-        save_btn = QPushButton("Bulanıklık && GTK Ayarlarını Uygula")
+        save_btn = QPushButton("Bulanıklık && Cam Ayarlarını Uygula")
         save_btn.setObjectName("PrimaryButton")
         save_btn.setIcon(QIcon.fromTheme("dialog-ok-apply"))
         save_btn.clicked.connect(self.apply_blur_tuning)
+
+        reset_btn = QPushButton("Varsayılana Sıfırla")
+        reset_btn.setIcon(QIcon.fromTheme("edit-undo"))
+        reset_btn.clicked.connect(self.reset_blur_defaults)
+
         save_row.addWidget(save_btn)
+        save_row.addWidget(reset_btn)
         save_row.addStretch()
         tl.addLayout(save_row)
 
@@ -1060,6 +1132,17 @@ class GlassCenterWindow(QMainWindow):
             opa_inact = 74
         self.sys_opa_act_slider.setValue(max(65, min(98, opa_act)))
         self.sys_opa_inact_slider.setValue(max(60, min(96, opa_inact)))
+        try:
+            brw_act = int(kread("kwinrulesrc", "glass-blur-browsers", "opacityactive", "94"))
+        except ValueError:
+            brw_act = 94
+        try:
+            brw_inact = int(kread("kwinrulesrc", "glass-blur-browsers", "opacityinactive", "88"))
+        except ValueError:
+            brw_inact = 88
+        self.brw_opa_act_slider.setValue(max(75, min(100, brw_act)))
+        self.brw_opa_inact_slider.setValue(max(70, min(100, brw_inact)))
+        self.kv_opa_slider.setValue(read_kvantum_opacity(mode))
         self.gtk_blur_cb.setChecked(is_gtk_blur_enabled())
 
         # Parse glass-blur durum
@@ -1360,11 +1443,18 @@ class GlassCenterWindow(QMainWindow):
         nval = self.noise_slider.value()
         opa_act = self.sys_opa_act_slider.value()
         opa_inact = self.sys_opa_inact_slider.value()
+        brw_act = self.brw_opa_act_slider.value()
+        brw_inact = self.brw_opa_inact_slider.value()
+        kv_opa = self.kv_opa_slider.value()
+        mode = detect_active_mode()
         for grp in ("Effect-blur", "Effect-better-blur-dx"):
             kwrite("kwinrc", grp, "BlurStrength", bval)
             kwrite("kwinrc", grp, "NoiseStrength", nval)
         kwrite("kwinrulesrc", "glass-blur-apps", "opacityactive", opa_act)
         kwrite("kwinrulesrc", "glass-blur-apps", "opacityinactive", opa_inact)
+        kwrite("kwinrulesrc", "glass-blur-browsers", "opacityactive", brw_act)
+        kwrite("kwinrulesrc", "glass-blur-browsers", "opacityinactive", brw_inact)
+        write_kvantum_opacity(mode, kv_opa)
         set_gtk_blur_enabled(self.gtk_blur_cb.isChecked())
         bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
         eff = "better_blur_dx" if bbdx else "blur"
@@ -1377,10 +1467,22 @@ class GlassCenterWindow(QMainWindow):
             check=False,
         )
         self.status_lbl.setText(
-            f"Uygulandı: Blur={bval}, Noise={nval}, Sistem Cam=%{opa_act}/%{opa_inact}, "
-            f"GTK Blur={'Açık' if self.gtk_blur_cb.isChecked() else 'Kapalı'}"
+            f"Uygulandı: Blur={bval}/{nval}, Sistem=%{opa_act}/%{opa_inact}, "
+            f"Tarayıcı=%{brw_act}/%{brw_inact}, Kvantum=%{kv_opa}"
         )
         self.refresh_state()
+
+    def reset_blur_defaults(self):
+        mode = detect_active_mode()
+        self.blur_slider.setValue(15)
+        self.noise_slider.setValue(3)
+        self.sys_opa_act_slider.setValue(80)
+        self.sys_opa_inact_slider.setValue(74)
+        self.brw_opa_act_slider.setValue(94)
+        self.brw_opa_inact_slider.setValue(88)
+        self.kv_opa_slider.setValue(68 if mode == "koyu" else 76)
+        self.gtk_blur_cb.setChecked(True)
+        self.apply_blur_tuning()
 
     def confirm_remove_blur(self):
         ans = QMessageBox.question(
