@@ -169,11 +169,12 @@ def apply_icon_theme(enabled: bool):
         ).strip()
     except Exception:
         lnf = ""
-    is_dark = ("glasslight" not in lnf) and ("glasstwilight" not in lnf)
-    if enabled:
-        icon_theme = "Fluent-glass-dark" if is_dark else "Fluent-glass-light"
+    if "glasstwilight" in lnf:
+        icon_theme = "Fluent-glass-twilight" if enabled else "Fluent-orange"
+    elif "glasslight" in lnf:
+        icon_theme = "Fluent-glass-light" if enabled else "Fluent-orange-light"
     else:
-        icon_theme = "Fluent-orange-dark" if is_dark else "Fluent-orange-light"
+        icon_theme = "Fluent-glass-dark" if enabled else "Fluent-orange-dark"
 
     subprocess.run(
         ["kwriteconfig6", "--file", "kdeglobals", "--group", "Icons", "--key", "Theme", icon_theme],
@@ -241,7 +242,8 @@ def main():
 
     n_dk = build_variant("Fluent-glass-dark", "Fluent Glass Dark", "Fluent-orange-dark", dk, src)
     n_lt = build_variant("Fluent-glass-light", "Fluent Glass Light", "Fluent-orange-light", lt, src)
-    print(f"Dinamik klasör simgeleri güncellendi: Dark={dk} ({n_dk} SVG), Light={lt} ({n_lt} SVG)")
+    n_tw = build_variant("Fluent-glass-twilight", "Fluent Glass Twilight", "Fluent-orange", lt, src)
+    print(f"Dinamik klasör simgeleri güncellendi: Dark={dk} ({n_dk}), Light={lt} ({n_lt}), Twilight={lt} ({n_tw})")
 
     if "--ac" in args or "ac" in args:
         ICON_ACCENT_FILE.write_text(json.dumps({"enabled": True}, indent=2), encoding="utf-8")

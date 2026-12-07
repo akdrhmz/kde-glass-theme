@@ -54,7 +54,7 @@ case "$MODE" in
         WIDGET_STYLE="kvantum"
         COLOR_SCHEME="GlassLight"
         ACCENT="#d47a4a"
-        ICON_THEME="Fluent-orange-light"
+        ICON_THEME="Fluent-orange"
         PLASMA_THEME="glass-dark"
         AURORAE="__aurorae__svg__GlassLight"
         CURSOR="Bibata-Modern-Classic"
@@ -91,7 +91,9 @@ fi
 # Use dynamic Fluent-glass folder overlay icons if enabled by user
 ICON_ACCENT_FILE="$HOME/.local/state/glass-theme/icon-accent.json"
 if [[ -f "$ICON_ACCENT_FILE" ]] && grep -q '"enabled"[[:space:]]*:[[:space:]]*true' "$ICON_ACCENT_FILE"; then
-    if [[ "$GTK_PREFER_DARK" == "1" && -d "$HOME/.local/share/icons/Fluent-glass-dark" ]]; then
+    if [[ "$LNF" == *"glasstwilight"* && -d "$HOME/.local/share/icons/Fluent-glass-twilight" ]]; then
+        ICON_THEME="Fluent-glass-twilight"
+    elif [[ "$GTK_PREFER_DARK" == "1" && -d "$HOME/.local/share/icons/Fluent-glass-dark" ]]; then
         ICON_THEME="Fluent-glass-dark"
     elif [[ "$GTK_PREFER_DARK" != "1" && -d "$HOME/.local/share/icons/Fluent-glass-light" ]]; then
         ICON_THEME="Fluent-glass-light"

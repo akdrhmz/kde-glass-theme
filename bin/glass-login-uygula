@@ -205,7 +205,7 @@ for kv in Glass GlassDark GlassLight; do
 done
 # Fluent-orange-dark / Fluent-orange-light symlink into .Fluent-* and Fluent-orange,
 # so all base directories must be copied together to avoid broken icon symlinks.
-for ic in .Fluent-base .Fluent-dark-base .Fluent-light-base Fluent-orange Fluent-orange-dark Fluent-orange-light Fluent-glass-dark Fluent-glass-light Bibata-Modern-Classic Bibata-Modern-Ice; do
+for ic in .Fluent-base .Fluent-dark-base .Fluent-light-base Fluent-orange Fluent-orange-dark Fluent-orange-light Fluent-glass-dark Fluent-glass-light Fluent-glass-twilight Bibata-Modern-Classic Bibata-Modern-Ice; do
     if [[ -d "$USER_HOME/.local/share/icons/$ic" ]]; then
         rm -rf "/usr/share/icons/$ic"
         cp -a "$USER_HOME/.local/share/icons/$ic" "/usr/share/icons/$ic"
