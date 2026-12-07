@@ -23,7 +23,7 @@ ICON_ACCENT_FILE = STATE_DIR / "icon-accent.json"
 INDEX_TEMPLATE = """[Icon Theme]
 Name={display_name}
 Comment=KDE Plasma 6 Glass dynamic accent folders inheriting {parent}
-Inherits={parent},Fluent-orange,hicolor
+Inherits={inherits}
 Example=folder
 FollowsColorScheme=true
 
@@ -36,7 +36,7 @@ DesktopSizes=16,22,32,48,64,96,128,256
 ToolbarDefault=22
 ToolbarSizes=16,22,32,48
 
-Directories=scalable/places,scalable@2x/places,scalable@3x/places
+Directories={directories}
 
 [scalable/places]
 Context=Places
@@ -58,6 +58,16 @@ Context=Places
 Size=64
 Scale=3
 MinSize=22
+MaxSize=512
+Type=Scalable{extra_sections}
+"""
+
+TWILIGHT_SYMBOLIC_SECTION = """
+
+[symbolic/status]
+Context=Status
+Size=16
+MinSize=16
 MaxSize=512
 Type=Scalable
 """
@@ -113,13 +123,50 @@ def recolor_svg(svg_text: str, accent_hex: str) -> str:
     return svg_text
 
 
-def build_variant(theme_name: str, display_name: str, parent: str, accent_hex: str, src_places: Path) -> int:
+def build_variant(
+    theme_name: str,
+    display_name: str,
+    parent: str,
+    accent_hex: str,
+    src_places: Path,
+    dark_panel_symbolic: bool = False,
+    breeze_fallback: str = "breeze-dark,breeze",
+) -> int:
     dst_root = ICONS_DIR / theme_name
     dst_places = dst_root / "scalable/places"
     dst_places.mkdir(parents=True, exist_ok=True)
 
+    inherits_parts = [parent]
+    if parent != "Fluent-orange":
+        inherits_parts.append("Fluent-orange")
+    inherits_parts.extend([p.strip() for p in breeze_fallback.split(",") if p.strip()])
+    inherits_parts.append("hicolor")
+    inherits_str = ",".join(inherits_parts)
+
+    dirs = "scalable/places,scalable@2x/places,scalable@3x/places"
+    extra_sections = ""
+    dark_sym_src = ICONS_DIR / "Fluent-orange-dark/symbolic/status"
+    if dark_panel_symbolic and dark_sym_src.is_dir():
+        sym_dir = dst_root / "symbolic"
+        sym_dir.mkdir(parents=True, exist_ok=True)
+        sym_link = sym_dir / "status"
+        if sym_link.exists() or sym_link.is_symlink():
+            if sym_link.is_dir() and not sym_link.is_symlink():
+                shutil.rmtree(sym_link)
+            else:
+                sym_link.unlink()
+        sym_link.symlink_to("../../Fluent-orange-dark/symbolic/status")
+        dirs += ",symbolic/status"
+        extra_sections = TWILIGHT_SYMBOLIC_SECTION
+
     (dst_root / "index.theme").write_text(
-        INDEX_TEMPLATE.format(display_name=display_name, parent=parent),
+        INDEX_TEMPLATE.format(
+            display_name=display_name,
+            parent=parent,
+            inherits=inherits_str,
+            directories=dirs,
+            extra_sections=extra_sections,
+        ),
         encoding="utf-8",
     )
 
@@ -241,9 +288,18 @@ def main():
         except Exception:
             enable = False
 
-    n_dk = build_variant("Fluent-glass-dark", "Fluent Glass Dark", "Fluent-orange-dark", dk, src)
-    n_lt = build_variant("Fluent-glass-light", "Fluent Glass Light", "Fluent-orange-light", lt, src)
-    n_tw = build_variant("Fluent-glass-twilight", "Fluent Glass Twilight", "Fluent-orange", lt, src)
+    n_dk = build_variant(
+        "Fluent-glass-dark", "Fluent Glass Dark", "Fluent-orange-dark", dk, src,
+        dark_panel_symbolic=False, breeze_fallback="breeze-dark,breeze",
+    )
+    n_lt = build_variant(
+        "Fluent-glass-light", "Fluent Glass Light", "Fluent-orange-light", lt, src,
+        dark_panel_symbolic=False, breeze_fallback="breeze",
+    )
+    n_tw = build_variant(
+        "Fluent-glass-twilight", "Fluent Glass Twilight", "Fluent-orange", lt, src,
+        dark_panel_symbolic=True, breeze_fallback="breeze-dark,breeze",
+    )
     print(f"Dinamik klasör simgeleri güncellendi: Dark={dk} ({n_dk}), Light={lt} ({n_lt}), Twilight={lt} ({n_tw})")
 
     if "--ac" in args or "ac" in args:
