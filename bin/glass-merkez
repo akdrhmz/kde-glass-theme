@@ -2112,9 +2112,11 @@ class GlassCenterWindow(QMainWindow):
         if not path or not os.path.isfile(path):
             QMessageBox.warning(self, "Dosya Bulunamadı", "Geçerli bir duvar kağıdı görseli seçmelisin.")
             return
-        # Update live desktop wallpaper via Plasma scripting
+        # Keep Bing / PoTD rotation intact if user is syncing the active PoTD image
+        cur_p, cur_k = detect_wallpaper_info()
+        is_same_potd = cur_k.startswith("potd:") and (os.path.realpath(path) == os.path.realpath(cur_p))
         qdbus = find_qdbus()
-        if qdbus:
+        if qdbus and not is_same_potd:
             esc = path.replace("\\", "\\\\").replace('"', '\\"')
             js = (
                 'var ds = desktops(); '
