@@ -1,0 +1,32 @@
+/* KDE Plasma 6 Glass Dark — GTK4 & Libadwaita Frosted Blur Layer (Better Blur DX)
+ * Translucent surfaces only; text, icons & media stay 100% sharp.
+ */
+
+@define-color window_bg_color rgba(20, 24, 30, 0.74);
+@define-color view_bg_color rgba(20, 24, 30, 0.42);
+@define-color headerbar_bg_color transparent;
+@define-color headerbar_backdrop_color transparent;
+@define-color sidebar_bg_color rgba(16, 20, 26, 0.56);
+@define-color sidebar_backdrop_color rgba(16, 20, 26, 0.64);
+@define-color secondary_sidebar_bg_color rgba(16, 20, 26, 0.48);
+@define-color card_bg_color rgba(36, 43, 54, 0.52);
+@define-color dialog_bg_color rgba(22, 27, 34, 0.84);
+@define-color popover_bg_color rgba(22, 27, 34, 0.82);
+
+:root {
+    --window-bg-color: rgba(20, 24, 30, 0.74);
+    --view-bg-color: rgba(20, 24, 30, 0.42);
+    --headerbar-bg-color: transparent;
+    --headerbar-backdrop-color: transparent;
+    --sidebar-bg-color: rgba(16, 20, 26, 0.56);
+    --sidebar-backdrop-color: rgba(16, 20, 26, 0.64);
+    --card-bg-color: rgba(36, 43, 54, 0.52);
+    --dialog-bg-color: rgba(22, 27, 34, 0.84);
+    --popover-bg-color: rgba(22, 27, 34, 0.82);
+}
+
+/* Remove outer CSD drop shadow so KWin blur aligns cleanly to the window edge */
+window.csd {
+    box-shadow: none;
+    outline: 1px solid rgba(255, 255, 255, 0.14);
+}

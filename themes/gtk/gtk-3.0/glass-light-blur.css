@@ -1,0 +1,49 @@
+/* KDE Plasma 6 Glass Light — GTK3 Frosted Blur Layer (Better Blur DX)
+ * Translucent pearl surfaces only; text, icons & images remain 100% crisp.
+ */
+
+window,
+window.background,
+.background {
+    background-color: rgba(243, 245, 248, 0.80);
+}
+
+window:backdrop,
+.background:backdrop {
+    background-color: rgba(243, 245, 248, 0.86);
+}
+
+/* Remove transparent outer CSD shadow halo so KWin blur matches the exact frame */
+window.csd decoration {
+    margin: 0;
+    box-shadow: none;
+    border-radius: 10px;
+    border: 1px solid rgba(29, 35, 43, 0.16);
+}
+
+headerbar,
+.titlebar:not(headerbar) {
+    background-color: rgba(243, 245, 248, 0.52);
+}
+
+.sidebar,
+placessidebar,
+stacksidebar list {
+    background-color: rgba(234, 238, 243, 0.64);
+}
+
+treeview.view,
+.view,
+textview text,
+list,
+notebook > stack {
+    background-color: rgba(248, 250, 252, 0.54);
+}
+
+menu,
+.menu,
+.context-menu,
+popover,
+popover.background {
+    background-color: rgba(245, 247, 250, 0.86);
+}

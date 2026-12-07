@@ -26,6 +26,7 @@ case "$MODE" in
         LNF="org.kadir.glassdark.desktop"
         GTK_PREFER_DARK="1"
         GTK_THEME_NAME="Breeze-Dark"
+        GTK_GLASS_VARIANT="glass-dark"
         FLATPAK_GTK="Breeze:dark"
         FLATPAK_QT="kvantum-dark"
         GSET_SCHEME="prefer-dark"
@@ -43,6 +44,7 @@ case "$MODE" in
         LNF="org.kadir.glasslight.desktop"
         GTK_PREFER_DARK="0"
         GTK_THEME_NAME="Breeze"
+        GTK_GLASS_VARIANT="glass-light"
         FLATPAK_GTK="Breeze"
         FLATPAK_QT="kvantum"
         GSET_SCHEME="prefer-light"
@@ -60,6 +62,7 @@ case "$MODE" in
         LNF="org.kadir.glasstwilight.desktop"
         GTK_PREFER_DARK="0"
         GTK_THEME_NAME="Breeze"
+        GTK_GLASS_VARIANT="glass-light"
         FLATPAK_GTK="Breeze"
         FLATPAK_QT="kvantum"
         GSET_SCHEME="prefer-light"
@@ -116,6 +119,40 @@ with open(path, "w", encoding="utf-8") as f:
     f.write(s)
 PY
     fi
+done
+
+BLUR_DX_ACTIVE="$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)"
+for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
+    css="$gtkdir/gtk.css"
+    variant_file="$gtkdir/${GTK_GLASS_VARIANT}.css"
+    blur_file="$gtkdir/${GTK_GLASS_VARIANT}-blur.css"
+    [[ -f "$variant_file" ]] || continue
+    python3 - "$css" "$GTK_GLASS_VARIANT" "$BLUR_DX_ACTIVE" "$blur_file" <<'PY'
+import os, re, sys
+css_path, variant, blur_active, blur_file = sys.argv[1:5]
+content = ""
+if os.path.exists(css_path):
+    with open(css_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+content = re.sub(r"\n?/\* GLASS-THEME-START \*/.*?/\* GLASS-THEME-END \*/\n?", "\n", content, flags=re.S)
+lines = [l for l in content.splitlines() if l.strip()]
+has_colors = any("colors.css" in l for l in lines)
+if not has_colors:
+    lines.insert(0, "@import 'colors.css';")
+
+block = [
+    "/* GLASS-THEME-START */",
+    f"@import '{variant}.css';",
+]
+if blur_active.lower() == "true" and os.path.exists(blur_file):
+    block.append(f"@import '{variant}-blur.css';")
+block.append("/* GLASS-THEME-END */")
+
+out = "\n".join(lines) + "\n" + "\n".join(block) + "\n"
+with open(css_path, "w", encoding="utf-8") as f:
+    f.write(out)
+PY
 done
 
 if command -v gsettings >/dev/null 2>&1; then

@@ -24,7 +24,57 @@ if [[ ! -f "$ASSET_DIR/firefox-glass-userChrome.css" && -d "$HOME/.local/share/g
     ASSET_DIR="$HOME/.local/share/glass-blur"
 fi
 
-WINDOW_CLASSES=$'systemsettings\norg.kde.kcmshell6\nkcmshell6\norg.kde.discover\nplasma-discover\norg.kde.plasma-systemmonitor\nplasma-systemmonitor\norg.kde.kinfocenter\nkinfocenter\norg.kde.plasma-welcome\nplasma-welcome\norg.kde.elisa\nelisa\norg.kde.kcalc\nkcalc\norg.mozilla.firefox\nfirefox\nmicrosoft-edge-beta\nmicrosoft-edge'
+BASE_WINDOW_CLASSES=$'systemsettings\norg.kde.kcmshell6\nkcmshell6\norg.kde.discover\nplasma-discover\norg.kde.plasma-systemmonitor\nplasma-systemmonitor\norg.kde.kinfocenter\nkinfocenter\norg.kde.plasma-welcome\nplasma-welcome\norg.kde.elisa\nelisa\norg.kde.kcalc\nkcalc\norg.mozilla.firefox\nfirefox\nmicrosoft-edge-beta\nmicrosoft-edge\norg.gtk.WidgetFactory\ngtk3-widget-factory\norg.gtk.WidgetFactory4\ngtk4-widget-factory\ncom.github.tchx84.Flatseal\ncom.usebottles.bottles\ncom.mattjakeman.ExtensionManager\nio.missioncenter.MissionCenter\nnet.nokyan.Resources\norg.gnome.DiskUtility\norg.gnome.Nautilus\nnautilus\norg.gnome.TextEditor\norg.gnome.Calculator\norg.gnome.Tweaks\norg.gnome.Boxes\norg.gnome.Software\norg.gnome.Calendar\norg.gnome.Clocks\norg.gnome.Weather\norg.gnome.Loupe\norg.gnome.Papers\norg.gnome.Evince\norg.gnome.FileRoller\norg.gnome.baobab\npavucontrol\norg.pulseaudio.pavucontrol\nblueman-manager\nnm-connection-editor\nvirt-manager\ngparted\ngimp\ngimp-3.0\norg.gimp.GIMP\norg.inkscape.Inkscape\nlibreoffice-startcenter\nlibreoffice-writer\nlibreoffice-calc\nlibreoffice-impress\ntransmission-gtk\nio.bassi.Amberol\nde.haeckerfelix.Fragments\nio.gitlab.adhami3310.Impression\ncom.rafaelmardojai.Blanket\norg.nickvision.tubeconverter\ncom.github.wwmm.easyeffects\ntimeshift-gtk\nsynaptic\npamac-manager'
+EXTRA_CLASSES_FILE="$STATE_DIR/extra-classes"
+
+build_window_classes() {
+    {
+        printf '%s\n' "$BASE_WINDOW_CLASSES"
+        if [[ -f "$EXTRA_CLASSES_FILE" ]]; then
+            cat "$EXTRA_CLASSES_FILE"
+        fi
+    } | awk 'NF && !seen[$0]++'
+}
+
+sync_gtk_blur() {
+    local blur_state="${1:-true}"
+    local cur_lnf variant
+    cur_lnf="$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage 2>/dev/null || true)"
+    case "$cur_lnf" in
+        *glasslight*|*glasstwilight*) variant="glass-light" ;;
+        *) variant="glass-dark" ;;
+    esac
+    for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
+        local css="$gtkdir/gtk.css"
+        local variant_file="$gtkdir/${variant}.css"
+        local blur_file="$gtkdir/${variant}-blur.css"
+        [[ -f "$variant_file" ]] || continue
+        python3 - "$css" "$variant" "$blur_state" "$blur_file" <<'PY'
+import os, re, sys
+css_path, variant, blur_active, blur_file = sys.argv[1:5]
+content = ""
+if os.path.exists(css_path):
+    with open(css_path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+content = re.sub(r"\n?/\* GLASS-THEME-START \*/.*?/\* GLASS-THEME-END \*/\n?", "\n", content, flags=re.S)
+lines = [l for l in content.splitlines() if l.strip()]
+if not any("colors.css" in l for l in lines):
+    lines.insert(0, "@import 'colors.css';")
+
+block = [
+    "/* GLASS-THEME-START */",
+    f"@import '{variant}.css';",
+]
+if blur_active.lower() == "true" and os.path.exists(blur_file):
+    block.append(f"@import '{variant}-blur.css';")
+block.append("/* GLASS-THEME-END */")
+
+with open(css_path, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n" + "\n".join(block) + "\n")
+PY
+    done
+}
 
 notify_user() {
     local title="$1"
@@ -95,7 +145,7 @@ apply_kwin_config() {
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDecorations true
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurMenus true
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDocks true
-    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key WindowClasses "$WINDOW_CLASSES"
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key WindowClasses "$(build_window_classes)"
 }
 
 restore_stock_blur() {
@@ -318,6 +368,7 @@ cmd_kur() {
     apply_kwin_config
     apply_kwin_rules
     apply_firefox_css
+    sync_gtk_blur true
     save_state "$mode"
     reconfigure_kwin
 
@@ -346,6 +397,7 @@ cmd_kontrol() {
     if rpm_matches_kwin; then
         rm -f "$USER_PLUGIN_SO"
         apply_kwin_config
+        sync_gtk_blur true
         save_state "copr"
         reconfigure_kwin
         notify_user "KWin güncellendi ($cur_full)" "Better Blur DX uyumlu sürümle eşitlendi. Gerekirse oturumu yeniden başlat."
@@ -356,6 +408,7 @@ cmd_kontrol() {
     if [[ -f /usr/include/kwin/effect/effect.h || -d /usr/lib64/cmake/KWin ]]; then
         if build_from_source false >/tmp/glass-blur-autobuild.log 2>&1; then
             apply_kwin_config
+            sync_gtk_blur true
             save_state "source"
             reconfigure_kwin
             notify_user "KWin güncellendi ($cur_full)" "Better Blur DX yeni KWin sürümüne otomatik derlendi. Oturumu kapatıp açtığında aktif olur."
@@ -365,6 +418,7 @@ cmd_kontrol() {
 
     # Henüz uyumlu paket/derleme yoksa masaüstü bulanıklığını kaybetmemek için standart blur'a güvenli geçiş
     restore_stock_blur
+    sync_gtk_blur false
     reconfigure_kwin blur
     notify_user "KWin güncellendi ($cur_full)" "Better Blur DX yeni KWin sürümünü bekliyor; geçici olarak standart Blur açıldı. Yenilemek için: glass-blur guncelle" "critical"
 }
@@ -379,6 +433,7 @@ cmd_guncelle() {
     if rpm_matches_kwin; then
         rm -f "$USER_PLUGIN_SO"
         apply_kwin_config
+        sync_gtk_blur true
         save_state "copr"
         reconfigure_kwin
         echo "==> COPR paketi KWin $kver ile eşleşti. Yeniden oturum açtığında yeni sürüm yüklenir."
@@ -387,6 +442,7 @@ cmd_guncelle() {
     echo "==> COPR henüz KWin $kver için hazır değil; kaynaktan ~/.local altına derleniyor..."
     build_from_source true
     apply_kwin_config
+    sync_gtk_blur true
     save_state "source"
     reconfigure_kwin
     echo "==> Kaynaktan KWin $kver için derlendi. Yeni sürüm için oturumu kapatıp aç."
@@ -401,6 +457,7 @@ cmd_kaldir() {
 
     remove_kwin_rules
     restore_stock_blur
+    sync_gtk_blur false
     restore_firefox_css
     rm -f "$USER_PLUGIN_SO" "$HOME/.local/lib/qt6/plugins/kwin/effects/configs/kwin_better_blur_dx_config.so"
     rm -rf "$STATE_DIR"
@@ -434,23 +491,58 @@ cmd_durum() {
     echo "Otomatik izleyici      : $watch_st (PathChanged=/usr/bin/kwin_wayland)"
 }
 
+cmd_sinif_ekle() {
+    local cls="${1:-}"
+    if [[ -z "$cls" ]]; then
+        echo "Kullanım: glass-blur sinif-ekle <wmclass>" >&2
+        exit 1
+    fi
+    mkdir -p "$STATE_DIR"
+    touch "$EXTRA_CLASSES_FILE"
+    if ! grep -Fxq "$cls" "$EXTRA_CLASSES_FILE"; then
+        printf '%s\n' "$cls" >> "$EXTRA_CLASSES_FILE"
+    fi
+    apply_kwin_config
+    reconfigure_kwin
+    echo "==> Better Blur DX sınıf listesine eklendi: $cls"
+}
+
+cmd_sinif_cikar() {
+    local cls="${1:-}"
+    if [[ -z "$cls" ]]; then
+        echo "Kullanım: glass-blur sinif-cikar <wmclass>" >&2
+        exit 1
+    fi
+    if [[ -f "$EXTRA_CLASSES_FILE" ]]; then
+        grep -Fxv "$cls" "$EXTRA_CLASSES_FILE" > "${EXTRA_CLASSES_FILE}.tmp" || true
+        mv -f "${EXTRA_CLASSES_FILE}.tmp" "$EXTRA_CLASSES_FILE"
+    fi
+    apply_kwin_config
+    reconfigure_kwin
+    echo "==> Ek sınıflardan çıkarıldı: $cls"
+}
+
 case "${1:-durum}" in
     kur|install)              cmd_kur "${2:-auto}" ;;
     kontrol|check)            cmd_kontrol ;;
     guncelle|update)          cmd_guncelle ;;
     derleme-hazirla|hazirla)  install_build_deps ;;
+    sinif-ekle|add-class)     cmd_sinif_ekle "${2:-}" ;;
+    sinif-cikar|remove-class) cmd_sinif_cikar "${2:-}" ;;
     kaldir|remove)            cmd_kaldir ;;
     durum|status)             cmd_durum ;;
     -h|--help|help)
         cat <<EOF
-Glass Blur — İsteğe Bağlı Better Blur DX + QML/Tarayıcı Buzlu Cam Yöneticisi
+Glass Blur — İsteğe Bağlı Better Blur DX + QML/Tarayıcı/GTK Buzlu Cam Yöneticisi
 
 Kullanım:
-  glass-blur kur [--copr|--kaynak]   Eklentiyi, KWin kurallarını, Firefox cam barını ve izleyiciyi kurar
+  glass-blur kur [--copr|--kaynak]   Eklentiyi, KWin kurallarını, GTK/Firefox camını ve izleyiciyi kurar
   glass-blur durum                   KWin sürümü, eklenti uyumu ve izleyici durumunu gösterir
   glass-blur kontrol                 KWin güncellemesi varsa otomatik eşitler (systemd çağırır)
   glass-blur guncelle                KWin güncellemesi sonrası COPR veya kaynaktan yeniler (eksikse derleme paketlerini kurar)
   glass-blur derleme-hazirla         KWin güncellemelerinde şifresiz otomatik arka plan derlemesi için kwin-devel/cmake kurar
+  glass-blur sinif-ekle <wmclass>    Özel bir GTK/Flatpak uygulamasını Better Blur DX listesine ekler
+  glass-blur sinif-cikar <wmclass>   Eklenen özel uygulama sınıfını listeden çıkarır
   glass-blur kaldir                  Tüm Better Blur kurallarını temizler ve standart Blur'a döner
 EOF
         ;;

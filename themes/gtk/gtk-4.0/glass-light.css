@@ -1,0 +1,148 @@
+/* KDE Plasma 6 Glass Light — GTK4 & Libadwaita Theme Layer
+ * Supports both Libadwaita 1.6+ CSS variables (:root) and @define-color tokens.
+ * Matches Aurorae GlassLight + Kvantum Glass (#f3f5f8 + #d47a4a)
+ */
+
+@define-color accent_color #c46c3e;
+@define-color accent_bg_color #d47a4a;
+@define-color accent_fg_color #ffffff;
+
+@define-color window_bg_color #f3f5f8;
+@define-color window_fg_color #1d232b;
+@define-color view_bg_color #f8fafc;
+@define-color view_fg_color #1d232b;
+
+@define-color headerbar_bg_color #f3f5f8;
+@define-color headerbar_fg_color #1d232b;
+@define-color headerbar_border_color rgba(29, 35, 43, 0.10);
+@define-color headerbar_backdrop_color #f3f5f8;
+@define-color headerbar_shade_color rgba(29, 35, 43, 0.08);
+
+@define-color sidebar_bg_color #eaeef3;
+@define-color sidebar_fg_color #1d232b;
+@define-color sidebar_backdrop_color #edf0f5;
+@define-color sidebar_border_color rgba(29, 35, 43, 0.09);
+@define-color secondary_sidebar_bg_color #edf0f5;
+@define-color secondary_sidebar_fg_color #1d232b;
+
+@define-color card_bg_color rgba(255, 255, 255, 0.86);
+@define-color card_fg_color #1d232b;
+@define-color card_shade_color rgba(29, 35, 43, 0.08);
+
+@define-color dialog_bg_color #f3f5f8;
+@define-color dialog_fg_color #1d232b;
+
+@define-color popover_bg_color #f5f7fa;
+@define-color popover_fg_color #1d232b;
+@define-color popover_shade_color rgba(29, 35, 43, 0.10);
+
+:root {
+    --accent-bg-color: #d47a4a;
+    --accent-fg-color: #ffffff;
+    --accent-color: #c46c3e;
+    --window-bg-color: #f3f5f8;
+    --window-fg-color: #1d232b;
+    --view-bg-color: #f8fafc;
+    --view-fg-color: #1d232b;
+    --headerbar-bg-color: #f3f5f8;
+    --headerbar-fg-color: #1d232b;
+    --headerbar-backdrop-color: #f3f5f8;
+    --headerbar-border-color: rgba(29, 35, 43, 0.10);
+    --sidebar-bg-color: #eaeef3;
+    --sidebar-fg-color: #1d232b;
+    --sidebar-backdrop-color: #edf0f5;
+    --sidebar-border-color: rgba(29, 35, 43, 0.09);
+    --card-bg-color: rgba(255, 255, 255, 0.86);
+    --card-fg-color: #1d232b;
+    --dialog-bg-color: #f3f5f8;
+    --dialog-fg-color: #1d232b;
+    --popover-bg-color: #f5f7fa;
+    --popover-fg-color: #1d232b;
+}
+
+window.csd {
+    border-radius: 12px;
+    outline: 1px solid rgba(29, 35, 43, 0.14);
+    outline-offset: -1px;
+}
+
+window.maximized,
+window.fullscreen {
+    border-radius: 0;
+    outline: none;
+}
+
+popover > contents {
+    border-radius: 10px;
+    border: 1px solid rgba(29, 35, 43, 0.12);
+}
+
+scrollbar > range > trough > slider {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 999px;
+    background-color: rgba(29, 35, 43, 0.22);
+}
+
+scrollbar > range > trough > slider:hover {
+    background-color: rgba(212, 122, 74, 0.65);
+}
+
+/* Signature Aurorae GlassLight circular pastel window controls */
+windowcontrols > button.close,
+windowcontrols > button.maximize,
+windowcontrols > button.minimize {
+    min-width: 14px;
+    min-height: 14px;
+    padding: 0;
+    margin: 0 3px;
+    border-radius: 999px;
+    border: none;
+    box-shadow: none;
+    background-image: none;
+}
+
+windowcontrols > button.close > image,
+windowcontrols > button.maximize > image,
+windowcontrols > button.minimize > image {
+    opacity: 0;
+    color: #181c22;
+    -gtk-icon-size: 10px;
+    min-width: 14px;
+    min-height: 14px;
+    padding: 0;
+    background-color: transparent;
+}
+
+windowcontrols > button.close:hover > image,
+windowcontrols > button.maximize:hover > image,
+windowcontrols > button.minimize:hover > image {
+    opacity: 1;
+}
+
+windowcontrols > button.close {
+    background-color: rgba(224, 120, 112, 0.92);
+}
+windowcontrols > button.close:hover {
+    background-color: #ef8c84;
+}
+
+windowcontrols > button.maximize {
+    background-color: rgba(229, 166, 106, 0.92);
+}
+windowcontrols > button.maximize:hover {
+    background-color: #f2b87e;
+}
+
+windowcontrols > button.minimize {
+    background-color: rgba(125, 181, 176, 0.92);
+}
+windowcontrols > button.minimize:hover {
+    background-color: #95cbc6;
+}
+
+windowcontrols > button.close:backdrop,
+windowcontrols > button.maximize:backdrop,
+windowcontrols > button.minimize:backdrop {
+    background-color: rgba(122, 134, 148, 0.42);
+}

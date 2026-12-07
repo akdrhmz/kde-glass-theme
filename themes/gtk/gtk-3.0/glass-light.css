@@ -1,0 +1,215 @@
+/* KDE Plasma 6 Glass Light — GTK3 Theme Layer
+ * Matches Aurorae GlassLight + Kvantum Glass (#f3f5f8 + #d47a4a)
+ */
+
+@define-color theme_bg_color #f3f5f8;
+@define-color theme_fg_color #1d232b;
+@define-color theme_base_color #f8fafc;
+@define-color theme_text_color #1d232b;
+@define-color theme_selected_bg_color #d47a4a;
+@define-color theme_selected_fg_color #ffffff;
+@define-color insensitive_bg_color #eaeef3;
+@define-color insensitive_fg_color #707d8a;
+@define-color borders rgba(29, 35, 43, 0.11);
+@define-color unfocused_borders rgba(29, 35, 43, 0.07);
+
+/* Seamless window & headerbar */
+window,
+.background {
+    background-color: #f3f5f8;
+    color: #1d232b;
+}
+
+headerbar,
+.titlebar:not(headerbar) {
+    background-color: #f3f5f8;
+    background-image: none;
+    color: #1d232b;
+    border-bottom: 1px solid rgba(29, 35, 43, 0.09);
+    box-shadow: none;
+    min-height: 36px;
+}
+
+headerbar:backdrop,
+.titlebar:not(headerbar):backdrop {
+    background-color: #f3f5f8;
+    color: #566270;
+}
+
+/* Rounded CSD frame */
+window.csd decoration {
+    border-radius: 10px;
+    border: 1px solid rgba(29, 35, 43, 0.14);
+}
+
+window.maximized decoration,
+window.tiled decoration {
+    border-radius: 0;
+    border: none;
+}
+
+/* Sidebar & lists */
+.sidebar,
+placessidebar,
+stacksidebar list {
+    background-color: #eaeef3;
+    border-right: 1px solid rgba(29, 35, 43, 0.08);
+}
+
+/* Menus & popovers */
+menu,
+.menu,
+.context-menu,
+popover,
+popover.background {
+    background-color: #f5f7fa;
+    color: #1d232b;
+    border: 1px solid rgba(29, 35, 43, 0.12);
+    border-radius: 10px;
+}
+
+menu menuitem,
+.menu menuitem {
+    border-radius: 6px;
+    margin: 2px 4px;
+    padding: 5px 10px;
+}
+
+menu menuitem:hover,
+.menu menuitem:hover {
+    background-color: rgba(212, 122, 74, 0.18);
+    color: #1d232b;
+}
+
+/* Buttons & inputs */
+button {
+    border-radius: 7px;
+    border: 1px solid rgba(29, 35, 43, 0.12);
+    background-image: none;
+}
+
+button.suggested-action {
+    background-color: #d47a4a;
+    color: #ffffff;
+    border-color: #d47a4a;
+}
+
+button.suggested-action:hover {
+    background-color: #c46c3e;
+}
+
+entry,
+spinbutton,
+combobox button.combo {
+    border-radius: 7px;
+    border: 1px solid rgba(29, 35, 43, 0.14);
+}
+
+entry:focus,
+spinbutton:focus-within {
+    border-color: #d47a4a;
+    box-shadow: 0 0 0 1px rgba(212, 122, 74, 0.35);
+}
+
+/* Accent selections, switches & progress */
+selection,
+*:selected {
+    background-color: #d47a4a;
+    color: #ffffff;
+}
+
+switch:checked,
+progressbar progress,
+scale highlight {
+    background-color: #d47a4a;
+    border-color: #d47a4a;
+}
+
+/* Thin subtle scrollbars */
+scrollbar slider {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 999px;
+    background-color: rgba(29, 35, 43, 0.22);
+}
+
+scrollbar slider:hover {
+    background-color: rgba(212, 122, 74, 0.65);
+}
+
+/* Signature Aurorae GlassLight circular pastel CSD titlebuttons */
+headerbar button.titlebutton.close,
+headerbar button.titlebutton.maximize,
+headerbar button.titlebutton.minimize,
+.titlebar button.titlebutton.close,
+.titlebar button.titlebutton.maximize,
+.titlebar button.titlebutton.minimize {
+    min-width: 14px;
+    min-height: 14px;
+    padding: 0;
+    margin: 0 4px;
+    border-radius: 999px;
+    border: none;
+    box-shadow: none;
+    background-image: none;
+    color: transparent;
+}
+
+headerbar button.titlebutton.close,
+.titlebar button.titlebutton.close {
+    background-color: rgba(224, 120, 112, 0.92);
+    background-image: none;
+}
+headerbar button.titlebutton.close:hover,
+headerbar button.titlebutton.close:active,
+.titlebar button.titlebutton.close:hover,
+.titlebar button.titlebutton.close:active {
+    background-color: #ef8c84;
+    background-image: none;
+    color: #181c22;
+}
+
+headerbar button.titlebutton.maximize,
+.titlebar button.titlebutton.maximize {
+    background-color: rgba(229, 166, 106, 0.92);
+    background-image: none;
+}
+headerbar button.titlebutton.maximize:hover,
+headerbar button.titlebutton.maximize:active,
+.titlebar button.titlebutton.maximize:hover,
+.titlebar button.titlebutton.maximize:active {
+    background-color: #f2b87e;
+    background-image: none;
+    color: #181c22;
+}
+
+headerbar button.titlebutton.minimize,
+.titlebar button.titlebutton.minimize {
+    background-color: rgba(125, 181, 176, 0.92);
+    background-image: none;
+}
+headerbar button.titlebutton.minimize:hover,
+headerbar button.titlebutton.minimize:active,
+.titlebar button.titlebutton.minimize:hover,
+.titlebar button.titlebutton.minimize:active {
+    background-color: #95cbc6;
+    background-image: none;
+    color: #181c22;
+}
+
+headerbar button.titlebutton.close:backdrop,
+headerbar button.titlebutton.close:backdrop:hover,
+headerbar button.titlebutton.maximize:backdrop,
+headerbar button.titlebutton.maximize:backdrop:hover,
+headerbar button.titlebutton.minimize:backdrop,
+headerbar button.titlebutton.minimize:backdrop:hover,
+.titlebar button.titlebutton.close:backdrop,
+.titlebar button.titlebutton.close:backdrop:hover,
+.titlebar button.titlebutton.maximize:backdrop,
+.titlebar button.titlebutton.maximize:backdrop:hover,
+.titlebar button.titlebutton.minimize:backdrop,
+.titlebar button.titlebutton.minimize:backdrop:hover {
+    background-color: rgba(122, 134, 148, 0.42);
+    background-image: none;
+    color: transparent;
+}

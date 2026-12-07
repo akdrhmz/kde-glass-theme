@@ -30,7 +30,7 @@ cd kde-glass-theme
 | `./kur.sh --deps` | RPM paketleri (`kvantum`, `breeze-gtk`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `jetbrains-mono-fonts-all`, `haruna`), **AppGrid Launcher** (`scujas/plasma-applet-appgrid` COPR), **Fluent Orange** simgeler, **Bibata Modern** imleçler, Flatpak tema uzantıları ve Türkçe **Fancy Tasks NG** kurar |
 | `./kur.sh --panel` | Mevcut alt panelin yerine yüzen cam alt paneli (`AppGrid` + `Kurve Görselleştirici` + `Fancy Tasks NG` + `Ev Klasörü` + `Sistem Tepsisi` + `Saat`) ve sağ üst **Anurati Türkçe Saat** düzenini otomatik uygular |
 | `./kur.sh --login` | `Plasma Login` giriş ekranı duvar kağıdını, Glass temasını, Kvantum dosyalarını ve Fluent simge bağlarını eşitler |
-| `./kur.sh --blur` | **Better Blur DX** + Sistem Ayarları (`kcmshell6` dahil) / Keşfet / Sistem Gözlemcisi / Bilgi Merkezi / Elisa / KCalc / Firefox / Edge buzlu camı ve otomatik KWin güncelleme izleyicisini (`glass-blur`) kurar |
+| `./kur.sh --blur` | **Better Blur DX** + Sistem Ayarları (`kcmshell6` dahil) / Keşfet / Sistem Gözlemcisi / Bilgi Merkezi / Elisa / KCalc / Firefox / Edge / **GTK3 & GTK4/Libadwaita** buzlu camı ve otomatik KWin güncelleme izleyicisini (`glass-blur`) kurar |
 | `./kur.sh --hepsi` | Ana paketin tümünü tek seferde kurar (`--deps` + `--panel` + `--login`) |
 | `./kur.sh --hepsi --blur` | Ana paket + **Better Blur DX** dahil her şeyi birebir kurar |
 
@@ -68,7 +68,7 @@ cd kde-glass-theme
   ```
 - **Firefox:** `userChrome.css` ve `user.js` ile otomatik Koyu/Açık cam renk uyumu ve yerel KDE Dolphin dosya seçici.
 - **Microsoft Edge Beta:** Yerel Wayland + GTK4 sistem teması uyumlu `.desktop` başlatıcısı.
-- **GTK3/GTK4 & Flatpak:** `org.kde.KStyle.Kvantum//6.10` + `org.gtk.Gtk3theme.Breeze` ve kullanıcı `flatpak override` eşitlemesi.
+- **GTK3, GTK4 & Libadwaita + Flatpak:** `themes/gtk/` altındaki Glass Koyu/Açık CSS katmanı (şeftali vurgu, yuvarlatılmış çerçeve, Aurorae ile birebir pastel dairesel pencere düğmeleri) `tema-degistir` ile otomatik değişir; Better Blur DX aktifken yalnızca arka planı yarı saydam buzlu cam yapan `-blur.css` katmanı otomatik devreye girer (`~/.config/gtk-{3,4}.0` üzerinden Flatpak uygulamalarıyla da uyumludur).
 
 ---
 
@@ -105,7 +105,8 @@ glass-blur derleme-hazirla
 | `glass-blur durum` | Kurulu KWin sürümünü, COPR/kaynak ABI uyumunu, aktif blur efektini ve systemd izleyici durumunu gösterir |
 | `glass-blur guncelle` | KWin güncellemesi sonrası COPR veya kaynaktan Better Blur DX'i yeniler |
 | `glass-blur derleme-hazirla` | Otomatik arka plan derlemesi için `kwin-devel` / `cmake` / `kf6-*-devel` paketlerini kurar |
-| `glass-blur kur [--copr\|--kaynak]` | Better Blur DX + KWin kuralları + Firefox cam üst barı + izleyiciyi kurar |
+| `glass-blur sinif-ekle <wmclass>` | Özel bir GTK/Flatpak uygulamasını Better Blur DX buzlu cam listesine ekler (`sinif-cikar` ile kaldırılır) |
+| `glass-blur kur [--copr\|--kaynak]` | Better Blur DX + KWin kuralları + GTK/Firefox camı + izleyiciyi kurar |
 | `glass-blur kaldir` | Tüm Better Blur kurallarını ve izleyiciyi temizleyip standart KWin Blur'a döner |
 
 Ayrıntılı uygulama listesi için: [`extras/better-blur/README.md`](extras/better-blur/README.md).

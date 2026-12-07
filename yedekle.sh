@@ -24,6 +24,14 @@ for d in org.kadir.glassdark.desktop org.kadir.glasslight.desktop org.kadir.glas
     fi
 done
 cp -a "$HOME/.local/share/konsole"/Glass*.{profile,colorscheme} "$REPO_DIR/themes/konsole/"
+if [[ -d "$HOME/.config/gtk-3.0" ]]; then
+    mkdir -p "$REPO_DIR/themes/gtk/gtk-3.0"
+    cp -a "$HOME/.config/gtk-3.0"/glass-*.css "$REPO_DIR/themes/gtk/gtk-3.0/" 2>/dev/null || true
+fi
+if [[ -d "$HOME/.config/gtk-4.0" ]]; then
+    mkdir -p "$REPO_DIR/themes/gtk/gtk-4.0"
+    cp -a "$HOME/.config/gtk-4.0"/glass-*.css "$REPO_DIR/themes/gtk/gtk-4.0/" 2>/dev/null || true
+fi
 rm -rf "$REPO_DIR/plasmoids/luisbocanegra.audio.visualizer"
 cp -a "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer" "$REPO_DIR/plasmoids/"
 cp -a "$HOME/.local/bin/tema-degistir" "$REPO_DIR/bin/tema-degistir"

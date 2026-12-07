@@ -46,6 +46,8 @@ mkdir -p \
     "$HOME/.local/share/plasma/plasmoids" \
     "$HOME/.local/share/Kvantum" \
     "$HOME/.config/Kvantum" \
+    "$HOME/.config/gtk-3.0" \
+    "$HOME/.config/gtk-4.0" \
     "$HOME/.local/share/aurorae/themes" \
     "$HOME/.local/share/konsole" \
     "$HOME/.local/share/fonts" \
@@ -57,6 +59,12 @@ cp -a "$REPO_DIR/themes/color-schemes/." "$HOME/.local/share/color-schemes/"
 cp -a "$REPO_DIR/themes/plasma/." "$HOME/.local/share/plasma/desktoptheme/"
 cp -a "$REPO_DIR/themes/kvantum/." "$HOME/.local/share/Kvantum/"
 cp -a "$REPO_DIR/themes/kvantum/." "$HOME/.config/Kvantum/"
+if [[ -d "$REPO_DIR/themes/gtk/gtk-3.0" ]]; then
+    cp -a "$REPO_DIR/themes/gtk/gtk-3.0/." "$HOME/.config/gtk-3.0/"
+fi
+if [[ -d "$REPO_DIR/themes/gtk/gtk-4.0" ]]; then
+    cp -a "$REPO_DIR/themes/gtk/gtk-4.0/." "$HOME/.config/gtk-4.0/"
+fi
 cp -a "$REPO_DIR/themes/aurorae/." "$HOME/.local/share/aurorae/themes/"
 cp -a "$REPO_DIR/themes/look-and-feel/." "$HOME/.local/share/plasma/look-and-feel/"
 cp -a "$REPO_DIR/themes/konsole/." "$HOME/.local/share/konsole/"
