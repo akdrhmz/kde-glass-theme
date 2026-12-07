@@ -60,6 +60,29 @@ Size=64
 Scale=3
 MinSize=22
 MaxSize=512
+Type=Scalable
+
+[scalable/apps]
+Context=Applications
+Size=64
+MinSize=22
+MaxSize=512
+Type=Scalable
+
+[scalable@2x/apps]
+Context=Applications
+Size=64
+Scale=2
+MinSize=22
+MaxSize=512
+Type=Scalable
+
+[scalable@3x/apps]
+Context=Applications
+Size=64
+Scale=3
+MinSize=22
+MaxSize=512
 Type=Scalable{extra_sections}
 """
 
@@ -302,6 +325,46 @@ def recolor_svg(svg_text: str, accent_hex: str) -> str:
     return svg_text
 
 
+def recolor_scalable_category(src_dir: Path, dst_root: Path, category: str, accent_hex: str) -> int:
+    if not src_dir.is_dir():
+        return 0
+    dst_dir = dst_root / "scalable" / category
+    dst_dir.mkdir(parents=True, exist_ok=True)
+
+    for scale in ("scalable@2x", "scalable@3x"):
+        sdir = dst_root / scale
+        sdir.mkdir(parents=True, exist_ok=True)
+        link = sdir / category
+        if not link.exists() and not link.is_symlink():
+            link.symlink_to(f"../scalable/{category}")
+
+    colored_names = set()
+    for entry in src_dir.iterdir():
+        if entry.is_symlink() or not entry.is_file() or entry.suffix != ".svg":
+            continue
+        txt = entry.read_text(encoding="utf-8", errors="ignore")
+        if "#ff9c33" not in txt.lower():
+            continue
+        colored_names.add(entry.name)
+        (dst_dir / entry.name).write_text(recolor_svg(txt, accent_hex), encoding="utf-8")
+
+    # Copy ALL symlinks (including chained symlinks like org.kde.dolphin.svg -> system-file-manager.svg -> file-manager.svg)
+    for entry in src_dir.iterdir():
+        if not entry.is_symlink():
+            continue
+        try:
+            resolved_name = entry.resolve().name
+        except Exception:
+            resolved_name = os.path.basename(os.readlink(entry))
+        if resolved_name in colored_names:
+            target = os.readlink(entry)
+            dst_link = dst_dir / entry.name
+            if dst_link.exists() or dst_link.is_symlink():
+                dst_link.unlink()
+            dst_link.symlink_to(target)
+    return len(colored_names)
+
+
 def build_variant(
     theme_name: str,
     display_name: str,
@@ -312,8 +375,7 @@ def build_variant(
     breeze_fallback: str = "breeze-dark,breeze",
 ) -> int:
     dst_root = ICONS_DIR / theme_name
-    dst_places = dst_root / "scalable/places"
-    dst_places.mkdir(parents=True, exist_ok=True)
+    dst_root.mkdir(parents=True, exist_ok=True)
 
     inherits_parts = [parent]
     if parent != "Fluent-orange":
@@ -322,7 +384,7 @@ def build_variant(
     inherits_parts.append("hicolor")
     inherits_str = ",".join(inherits_parts)
 
-    dirs = "scalable/places,scalable@2x/places,scalable@3x/places"
+    dirs = "scalable/places,scalable@2x/places,scalable@3x/places,scalable/apps,scalable@2x/apps,scalable@3x/apps"
     extra_sections = ""
     if dark_panel_symbolic:
         added_dirs = build_adaptive_twilight_icons(dst_root)
@@ -341,37 +403,9 @@ def build_variant(
         encoding="utf-8",
     )
 
-    for scale in ("scalable@2x", "scalable@3x"):
-        sdir = dst_root / scale
-        sdir.mkdir(parents=True, exist_ok=True)
-        link = sdir / "places"
-        if not link.exists() and not link.is_symlink():
-            link.symlink_to("../scalable/places")
-
-    colored_names = set()
-    for entry in src_places.iterdir():
-        if entry.is_symlink() or not entry.is_file() or entry.suffix != ".svg":
-            continue
-        txt = entry.read_text(encoding="utf-8", errors="ignore")
-        if "#ff9c33" not in txt.lower():
-            continue
-        colored_names.add(entry.name)
-        (dst_places / entry.name).write_text(recolor_svg(txt, accent_hex), encoding="utf-8")
-
-    # Copy ALL symlinks (including chained symlinks like inode-directory.svg -> folder.svg -> default-folder.svg)
-    for entry in src_places.iterdir():
-        if not entry.is_symlink():
-            continue
-        try:
-            resolved_name = entry.resolve().name
-        except Exception:
-            resolved_name = os.path.basename(os.readlink(entry))
-        if resolved_name in colored_names:
-            target = os.readlink(entry)
-            dst_link = dst_places / entry.name
-            if dst_link.exists() or dst_link.is_symlink():
-                dst_link.unlink()
-            dst_link.symlink_to(target)
+    n_places = recolor_scalable_category(src_places, dst_root, "places", accent_hex)
+    src_apps = src_places.parent / "apps"
+    n_apps = recolor_scalable_category(src_apps, dst_root, "apps", accent_hex)
 
     if shutil.which("gtk-update-icon-cache"):
         subprocess.run(
@@ -380,7 +414,7 @@ def build_variant(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    return len(colored_names)
+    return n_places + n_apps
 
 
 def apply_icon_theme(enabled: bool):
