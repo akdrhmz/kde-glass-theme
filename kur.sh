@@ -131,6 +131,11 @@ if [[ -d "$REPO_DIR/extras/systemd" ]]; then
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     systemctl --user enable --now glass-update-check.timer >/dev/null 2>&1 || true
 fi
+if [[ -d "$REPO_DIR/extras/pipewire" ]]; then
+    mkdir -p "$HOME/.config/pipewire/client.conf.d" "$HOME/.config/pipewire/pipewire-pulse.conf.d"
+    cp -a "$REPO_DIR/extras/pipewire/client-51-cava-virtual.conf" "$HOME/.config/pipewire/client.conf.d/51-cava-virtual.conf"
+    cp -a "$REPO_DIR/extras/pipewire/pulse-51-cava-virtual.conf" "$HOME/.config/pipewire/pipewire-pulse.conf.d/51-cava-virtual.conf"
+fi
 
 echo "==> 4/8 Firefox & Edge tema uyumu kuruluyor..."
 declare -A SEEN_FF_PROFS=()

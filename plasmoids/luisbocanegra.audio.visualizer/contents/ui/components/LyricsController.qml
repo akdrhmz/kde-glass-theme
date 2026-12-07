@@ -14,7 +14,9 @@ QtObject {
     readonly property string trackAlbum: hasPlayer ? (player.album || "") : ""
     readonly property string trackArt: hasPlayer ? (player.artUrl || "") : ""
     readonly property string playerIdentity: hasPlayer ? (player.identity || "Medya") : ""
-    readonly property real trackLength: hasPlayer ? Number(player.length || 0) : 0
+    readonly property real rawTrackLength: hasPlayer ? Number(player.length || 0) : 0
+    readonly property bool isLiveStream: rawTrackLength >= 86400000000
+    readonly property real trackLength: (rawTrackLength > 0 && !isLiveStream) ? rawTrackLength : 0
     readonly property real playbackRate: (hasPlayer && player.rate > 0) ? Number(player.rate) : 1.0
 
     property bool activeConsumers: false

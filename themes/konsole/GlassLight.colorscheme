@@ -11,10 +11,10 @@ Color=255,255,255
 Color=29,35,43
 
 [Color0Faint]
-Color=78,88,100
+Color=68,78,90
 
 [Color0Intense]
-Color=96,108,122
+Color=82,94,108
 
 [Color1]
 Color=196,68,84
@@ -71,22 +71,22 @@ Color=30,110,108
 Color=48,156,154
 
 [Color7]
-Color=214,220,228
+Color=78,90,104
 
 [Color7Faint]
-Color=184,192,202
+Color=102,114,128
 
 [Color7Intense]
-Color=236,240,245
+Color=48,58,70
 
 [Foreground]
-Color=29,35,43
+Color=24,30,38
 
 [ForegroundFaint]
-Color=92,102,114
+Color=76,86,98
 
 [ForegroundIntense]
-Color=16,20,26
+Color=12,16,22
 
 [General]
 Anchor=0.5,0.5
@@ -94,7 +94,7 @@ Blur=true
 ColorRandomization=false
 Description=Glass Light
 FillStyle=Tile
-Opacity=0.76
+Opacity=0.84
 Wallpaper=
 WallpaperFlipType=NoFlip
 WallpaperOpacity=1
