@@ -97,12 +97,27 @@ echo "==> 2/8 Plasmoidler kuruluyor (Kurve+MPRIS+Sözler, BetterModernClock, And
 cp -a "$REPO_DIR/plasmoids/." "$HOME/.local/share/plasma/plasmoids/"
 chmod 700 "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer/contents/ui/tools/commandMonitor" 2>/dev/null || true
 
-echo "==> 3/8 tema-degistir, glass-login-uygula ve Glass Tema Merkezi kuruluyor..."
+echo "==> 3/8 tema-degistir, glass-login-uygula, güncelleme denetleyici ve Glass Tema Merkezi kuruluyor..."
 install -m 755 "$REPO_DIR/bin/tema-degistir" "$HOME/.local/bin/tema-degistir"
 install -m 755 "$REPO_DIR/bin/glass-login-uygula" "$HOME/.local/bin/glass-login-uygula"
 install -m 755 "$REPO_DIR/bin/glass-merkez" "$HOME/.local/bin/glass-merkez"
+if [[ -f "$REPO_DIR/bin/glass-guncelleme-kontrol" ]]; then
+    install -m 755 "$REPO_DIR/bin/glass-guncelleme-kontrol" "$HOME/.local/bin/glass-guncelleme-kontrol"
+fi
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/glass-merkez.desktop" > "$HOME/.local/share/applications/glass-merkez.desktop"
+
+mkdir -p "$HOME/.local/state/glass-theme" "$HOME/.config/systemd/user"
+echo "$REPO_DIR" > "$HOME/.local/state/glass-theme/repo-path"
+if [[ -d "$REPO_DIR/.git" ]]; then
+    git -C "$REPO_DIR" rev-parse HEAD > "$HOME/.local/state/glass-theme/version" 2>/dev/null || true
+fi
+if [[ -d "$REPO_DIR/extras/systemd" ]]; then
+    cp -a "$REPO_DIR/extras/systemd/glass-update-check.service" "$HOME/.config/systemd/user/"
+    cp -a "$REPO_DIR/extras/systemd/glass-update-check.timer" "$HOME/.config/systemd/user/"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl --user enable --now glass-update-check.timer >/dev/null 2>&1 || true
+fi
 
 echo "==> 4/8 Firefox & Edge tema uyumu kuruluyor..."
 declare -A SEEN_FF_PROFS=()

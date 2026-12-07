@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Glass Tema & KWin Güncelleme Denetleyicisi
+# Hem masaüstü arka plan zamanlayıcısı (systemd timer) hem de Glass Tema Merkezi tarafından kullanılır.
+
+REPO_SLUG="akdrhmz/kde-glass-theme"
+STATE_DIR="$HOME/.local/state/glass-theme"
+LAST_NOTIFIED_FILE="$STATE_DIR/last-notified-sha"
+VERSION_FILE="$STATE_DIR/version"
+REPO_PATH_FILE="$STATE_DIR/repo-path"
+QUIET=false
+NOTIFY=true
+JSON_OUT=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --no-notify) NOTIFY=false; shift ;;
+        --quiet) QUIET=true; shift ;;
+        --json) JSON_OUT=true; NOTIFY=false; shift ;;
+        *) shift ;;
+    esac
+done
+
+mkdir -p "$STATE_DIR"
+
+find_repo_dir() {
+    if [[ -f "$REPO_PATH_FILE" ]]; then
+        local saved
+        saved="$(cat "$REPO_PATH_FILE" 2>/dev/null || true)"
+        if [[ -d "$saved/.git" ]]; then
+            echo "$saved"
+            return 0
+        fi
+    fi
+    for cand in "$HOME/Projeler/kde-glass-theme" "$HOME/kde-glass-theme"; do
+        if [[ -d "$cand/.git" ]]; then
+            echo "$cand"
+            return 0
+        fi
+    done
+    echo ""
+}
+
+notify_user() {
+    $NOTIFY || return 0
+    local title="$1"
+    local body="$2"
+    local urgency="${3:-normal}"
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "Glass Tema Merkezi" -u "$urgency" -i preferences-desktop-theme "$title" "$body" >/dev/null 2>&1 || true
+    fi
+}
+
+REPO_DIR="$(find_repo_dir)"
+LOCAL_SHA=""
+if [[ -n "$REPO_DIR" ]]; then
+    LOCAL_SHA="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
+elif [[ -f "$VERSION_FILE" ]]; then
+    LOCAL_SHA="$(cat "$VERSION_FILE" 2>/dev/null || true)"
+fi
+
+# 1) GitHub son sürüm kontrolü
+REMOTE_SHA=""
+REMOTE_MSG=""
+REMOTE_DATE=""
+REPO_UPDATE=false
+
+GH_INFO="$(python3 - "$REPO_SLUG" <<'PY' 2>/dev/null || true
+import json, sys, urllib.request
+slug = sys.argv[1]
+req = urllib.request.Request(
+    f"https://api.github.com/repos/{slug}/commits/main",
+    headers={"Accept": "application/vnd.github+json", "User-Agent": "glass-theme-updater"},
+)
+with urllib.request.urlopen(req, timeout=8) as r:
+    d = json.loads(r.read().decode("utf-8"))
+sha = d.get("sha", "")
+commit = d.get("commit", {})
+msg = (commit.get("message", "") or "").splitlines()[0]
+date = (commit.get("committer", {}) or {}).get("date", "")
+print(sha)
+print(msg)
+print(date)
+PY
+)"
+
+if [[ -n "$GH_INFO" ]]; then
+    REMOTE_SHA="$(printf '%s\n' "$GH_INFO" | sed -n '1p')"
+    REMOTE_MSG="$(printf '%s\n' "$GH_INFO" | sed -n '2p')"
+    REMOTE_DATE="$(printf '%s\n' "$GH_INFO" | sed -n '3p')"
+    if [[ -n "$REMOTE_SHA" && -n "$LOCAL_SHA" && "$REMOTE_SHA" != "$LOCAL_SHA" ]]; then
+        REPO_UPDATE=true
+    fi
+fi
+
+# 2) KWin / Better Blur DX uyum kontrolü
+KWIN_CUR=""
+KWIN_SAVED=""
+KWIN_NEEDS_SYNC=false
+KWIN_REASON=""
+KWIN_DNF_UPDATE=""
+
+if command -v rpm >/dev/null 2>&1 && rpm -q kwin >/dev/null 2>&1; then
+    KWIN_CUR="$(rpm -q --qf '%{VERSION}-%{RELEASE}' kwin)"
+    KWIN_SHORT="$(rpm -q --qf '%{VERSION}' kwin)"
+else
+    KWIN_SHORT=""
+fi
+
+BLUR_STATE="$HOME/.local/state/glass-blur"
+if [[ -f "$BLUR_STATE/kwin-version" ]]; then
+    KWIN_SAVED="$(cat "$BLUR_STATE/kwin-version" 2>/dev/null || true)"
+    BLUR_MODE="$(cat "$BLUR_STATE/install-mode" 2>/dev/null || echo copr)"
+    if [[ -n "$KWIN_CUR" && "$KWIN_CUR" != "$KWIN_SAVED" ]]; then
+        KWIN_NEEDS_SYNC=true
+        KWIN_REASON="KWin güncellendi ($KWIN_SAVED -> $KWIN_CUR)"
+    elif [[ "$BLUR_MODE" == "copr" ]] && rpm -q kwin-effects-better-blur-dx >/dev/null 2>&1; then
+        if ! rpm -q --requires kwin-effects-better-blur-dx 2>/dev/null | grep -qx "kwin = ${KWIN_SHORT}"; then
+            KWIN_NEEDS_SYNC=true
+            KWIN_REASON="Better Blur DX COPR paketi KWin $KWIN_SHORT ile ABI uyumsuz"
+        fi
+    fi
+fi
+
+# Önbellekte bekleyen dnf5 kwin güncellemesi var mı? (hızlı, ağa çıkmaz)
+if command -v dnf5 >/dev/null 2>&1; then
+    KWIN_DNF_UPDATE="$(dnf5 check-upgrade -q -C kwin 2>/dev/null | awk '$1 ~ /^kwin\./ {print $2; exit}' || true)"
+fi
+
+# 3) Bildirimler (her yeni sürüm için yalnızca 1 kez)
+if $REPO_UPDATE && $NOTIFY; then
+    LAST_NOTIFIED="$(cat "$LAST_NOTIFIED_FILE" 2>/dev/null || true)"
+    if [[ "$LAST_NOTIFIED" != "$REMOTE_SHA" ]]; then
+        notify_user \
+            "Glass Tema güncellemesi mevcut (${REMOTE_SHA:0:7})" \
+            "${REMOTE_MSG:-Yeni iyileştirmeler hazır.} — Glass Tema Merkezi üzerinden tek tıkla güncelleyebilirsin." \
+            "normal"
+        echo "$REMOTE_SHA" > "$LAST_NOTIFIED_FILE"
+    fi
+fi
+
+if $KWIN_NEEDS_SYNC && $NOTIFY; then
+    notify_user \
+        "KWin / Better Blur DX eşitleme gerekli" \
+        "${KWIN_REASON}. Glass Tema Merkezi → Güncelleme & Bakım sekmesinden tek tıkla eşitleyebilirsin." \
+        "critical"
+fi
+
+if $JSON_OUT; then
+    python3 - "$LOCAL_SHA" "$REMOTE_SHA" "$REMOTE_MSG" "$REMOTE_DATE" "$REPO_UPDATE" "$REPO_DIR" "$KWIN_CUR" "$KWIN_SAVED" "$KWIN_NEEDS_SYNC" "$KWIN_REASON" "$KWIN_DNF_UPDATE" <<'PY'
+import json, sys
+a = sys.argv[1:]
+print(json.dumps({
+    "local_sha": a[0],
+    "remote_sha": a[1],
+    "remote_msg": a[2],
+    "remote_date": a[3],
+    "repo_update": a[4] == "true",
+    "repo_dir": a[5],
+    "kwin_cur": a[6],
+    "kwin_saved": a[7],
+    "kwin_needs_sync": a[8] == "true",
+    "kwin_reason": a[9],
+    "kwin_dnf_update": a[10],
+}, ensure_ascii=False))
+PY
+    exit 0
+fi
+
+if ! $QUIET; then
+    echo "Yerel sürüm     : ${LOCAL_SHA:0:7} (${REPO_DIR:-depo yolu yok})"
+    echo "GitHub sürümü   : ${REMOTE_SHA:0:7} ${REMOTE_MSG}"
+    echo "Tema güncelleme : $($REPO_UPDATE && echo EVET || echo YOK)"
+    echo "KWin durumu     : ${KWIN_CUR:-bilinmiyor} (kayıtlı: ${KWIN_SAVED:-yok})"
+    echo "KWin eşitleme   : $($KWIN_NEEDS_SYNC && echo "GEREKLİ ($KWIN_REASON)" || echo TAMAM)"
+    [[ -n "$KWIN_DNF_UPDATE" ]] && echo "Bekleyen KWin   : $KWIN_DNF_UPDATE (dnf5)"
+fi

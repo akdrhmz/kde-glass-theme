@@ -1,0 +1,10 @@
+[Unit]
+Description=Glass Tema & KWin Günlük Güncelleme Kontrol Zamanlayıcısı
+
+[Timer]
+OnStartupSec=2min
+OnUnitActiveSec=12h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

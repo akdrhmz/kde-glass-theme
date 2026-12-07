@@ -119,6 +119,7 @@ Uygulama menüsünden (AppGrid / KRunner) **"Glass Tema Merkezi"** aratarak (vey
 - **Tema & Duvar Kağıdı:** `Glass Koyu` / `Glass Açık` / `Alacakaranlık` önizleme kartlarıyla tek tıkla geçiş, duvar kağıdı seçici ve **Masaüstü + Kilit + Plasma Login** tek tuşla eşitleme.
 - **Buzlu Cam & Blur:** Canlı KWin / Better Blur DX / ABI durumu, tek tıkla kur/güncelle/kaldır, **Bulanıklık Gücü & Kumlanma** kaydırıcıları ve **GTK3/GTK4 buzlu cam** aç/kapat anahtarı.
 - **Uygulama Listesi:** Listede olmayan bir GTK/Flatpak uygulamasına buzlu cam eklemek için **"Pencereye Tıklayıp Seç"** aracı.
+- **Güncelleme & Bakım:** KWin sürüm uyumsuzluğu veya GitHub'da yeni Glass Tema sürümü çıktığında üst uyarı bandı + masaüstü bildirimi (`glass-update-check.timer`, yeni sürüm başına tek bildirim), tek tıkla **KWin Eşitle / Kaynaktan Derle / Otomatik Derleme Hazırla** (`kwin-devel`), **GitHub'dan Güncelle** ve onaylı **Oturumu Kapat** seçenekleri.
 
 Terminalden hızlı geçiş için:
 

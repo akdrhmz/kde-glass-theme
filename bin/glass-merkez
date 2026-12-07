@@ -4,6 +4,7 @@ Glass Tema Merkezi — KDE Plasma 6 Glass Tema, Giriş Ekranı, GTK & Better Blu
 """
 
 import configparser
+import json
 import os
 import re
 import shutil
@@ -271,10 +272,16 @@ class GlassCenterWindow(QMainWindow):
         self._busy_label = ""
         self._after_callback = None
 
+        self.chk_proc = QProcess(self)
+        self.chk_proc.finished.connect(self._on_update_check_done)
+        self._last_update_info = {}
+        self._banner_action = None
+
         self.current_wallpaper = detect_wallpaper()
         self._build_ui()
         self._apply_chrome_style()
         self.refresh_state()
+        QTimer.singleShot(800, self.check_updates_async)
 
     def _build_ui(self):
         central = QWidget()
@@ -298,9 +305,26 @@ class GlassCenterWindow(QMainWindow):
 
         self.refresh_btn = QPushButton("Durumu Yenile")
         self.refresh_btn.setIcon(QIcon.fromTheme("view-refresh"))
-        self.refresh_btn.clicked.connect(self.refresh_state)
+        self.refresh_btn.clicked.connect(self._refresh_all)
         header.addWidget(self.refresh_btn)
         root.addLayout(header)
+
+        # Global update / KWin mismatch alert banner (hidden until needed)
+        self.alert_banner = QFrame()
+        self.alert_banner.setObjectName("AlertBanner")
+        self.alert_banner.setVisible(False)
+        ab_lay = QHBoxLayout(self.alert_banner)
+        ab_lay.setContentsMargins(14, 9, 12, 9)
+        ab_lay.setSpacing(10)
+        self.alert_lbl = QLabel("")
+        self.alert_lbl.setWordWrap(True)
+        self.alert_lbl.setObjectName("AlertText")
+        self.alert_btn = QPushButton("Şimdi Güncelle")
+        self.alert_btn.setObjectName("PrimaryButton")
+        self.alert_btn.clicked.connect(self._trigger_banner_action)
+        ab_lay.addWidget(self.alert_lbl, 1)
+        ab_lay.addWidget(self.alert_btn)
+        root.addWidget(self.alert_banner)
 
         # Main split: left nav + right pages
         body = QHBoxLayout()
@@ -318,6 +342,7 @@ class GlassCenterWindow(QMainWindow):
             ("preferences-desktop-theme", "Tema & Duvar Kağıdı"),
             ("preferences-desktop-effects", "Buzlu Cam & Blur"),
             ("applications-all", "Uygulama Listesi"),
+            ("system-software-update", "Güncelleme & Bakım"),
         ]
         for idx, (icon_name, label) in enumerate(nav_items):
             btn = QPushButton(label)
@@ -343,6 +368,7 @@ class GlassCenterWindow(QMainWindow):
         self.pages.addWidget(self._build_theme_page())
         self.pages.addWidget(self._build_blur_page())
         self.pages.addWidget(self._build_apps_page())
+        self.pages.addWidget(self._build_updates_page())
         body.addWidget(self.pages, 1)
 
         root.addLayout(body, 1)
@@ -685,6 +711,154 @@ class GlassCenterWindow(QMainWindow):
         lay.addWidget(all_card, 1)
         return self._wrap_scroll(page)
 
+    def _build_updates_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(2, 0, 6, 4)
+        lay.setSpacing(14)
+
+        # 1) KWin Update & Auto-Rebuild Card
+        k_card = QFrame()
+        k_card.setObjectName("GlassCard")
+        kl = QVBoxLayout(k_card)
+        kl.setContentsMargins(16, 14, 16, 14)
+        kl.setSpacing(10)
+
+        kh = QHBoxLayout()
+        kt = QLabel("KWin Güncelleme Otomasyonu & Yeniden Derleme")
+        kt.setObjectName("SectionTitle")
+        self.kwin_sync_badge = QLabel("Kontrol ediliyor...")
+        self.kwin_sync_badge.setObjectName("ActiveBadge")
+        kh.addWidget(kt)
+        kh.addStretch()
+        kh.addWidget(self.kwin_sync_badge)
+        kl.addLayout(kh)
+
+        kgrid = QGridLayout()
+        kgrid.setHorizontalSpacing(18)
+        kgrid.setVerticalSpacing(6)
+        self.upd_fields = {}
+        for r, (key, label) in enumerate([
+            ("kwin_cmp", "Kurulu / Kayıtlı KWin:"),
+            ("kwin_dnf", "Bekleyen KWin Güncellemesi:"),
+            ("build_ready", "Şifresiz Otomatik Derleme:"),
+        ]):
+            lbl = QLabel(label)
+            lbl.setObjectName("MutedText")
+            val = QLabel("—")
+            self.upd_fields[key] = val
+            kgrid.addWidget(lbl, r, 0)
+            kgrid.addWidget(val, r, 1)
+        kgrid.setColumnStretch(1, 1)
+        kl.addLayout(kgrid)
+
+        self.kwin_watch_cb = QCheckBox(
+            "KWin güncellendiğinde arka planda otomatik kontrol et ve masaüstü bildirimi gönder (glass-blur-watch.path)"
+        )
+        self.kwin_watch_cb.toggled.connect(self.toggle_kwin_watcher)
+        kl.addWidget(self.kwin_watch_cb)
+
+        krow1 = QHBoxLayout()
+        krow1.setSpacing(8)
+        btn_check_kwin = QPushButton("Şimdi KWin Kontrolü Yap")
+        btn_check_kwin.clicked.connect(
+            lambda: self.run_cmd([find_tool("glass-blur"), "kontrol"], "KWin sürüm kontrolü yapılıyor...")
+        )
+        btn_sync_kwin = QPushButton("KWin Güncellemesini Eşitle")
+        btn_sync_kwin.setObjectName("PrimaryButton")
+        btn_sync_kwin.clicked.connect(
+            lambda: self.run_cmd([find_tool("glass-blur"), "guncelle"], "Better Blur DX KWin ile eşitleniyor...")
+        )
+        btn_src_build = QPushButton("Kaynaktan Zorla Derle")
+        btn_src_build.clicked.connect(
+            lambda: self.run_cmd([find_tool("glass-blur"), "kur", "--kaynak"], "Better Blur DX kaynaktan derleniyor...")
+        )
+        krow1.addWidget(btn_sync_kwin)
+        krow1.addWidget(btn_check_kwin)
+        krow1.addWidget(btn_src_build)
+        krow1.addStretch()
+        kl.addLayout(krow1)
+
+        krow2 = QHBoxLayout()
+        krow2.setSpacing(8)
+        btn_prep = QPushButton("Otomatik Derleme Paketlerini Kur (kwin-devel)")
+        btn_prep.clicked.connect(
+            lambda: self.run_cmd([find_tool("glass-blur"), "derleme-hazirla"], "Derleme paketleri kuruluyor...")
+        )
+        btn_blog = QPushButton("Son Otomatik Derleme Günlüğü")
+        btn_blog.clicked.connect(self.show_autobuild_log)
+        krow2.addWidget(btn_prep)
+        krow2.addWidget(btn_blog)
+        krow2.addStretch()
+        kl.addLayout(krow2)
+        lay.addWidget(k_card)
+
+        # 2) Glass Theme GitHub Updates Card
+        g_card = QFrame()
+        g_card.setObjectName("GlassCard")
+        gl = QVBoxLayout(g_card)
+        gl.setContentsMargins(16, 14, 16, 14)
+        gl.setSpacing(10)
+
+        gh = QHBoxLayout()
+        gt = QLabel("Glass Tema & Arayüz Güncellemeleri (GitHub)")
+        gt.setObjectName("SectionTitle")
+        self.repo_badge = QLabel("Denetleniyor...")
+        self.repo_badge.setObjectName("ActiveBadge")
+        gh.addWidget(gt)
+        gh.addStretch()
+        gh.addWidget(self.repo_badge)
+        gl.addLayout(gh)
+
+        ggrid = QGridLayout()
+        ggrid.setHorizontalSpacing(18)
+        ggrid.setVerticalSpacing(6)
+        for r, (key, label) in enumerate([
+            ("local_ver", "Yerel Sürüm:"),
+            ("remote_ver", "GitHub Son Sürüm:"),
+            ("repo_path", "Yerel Depo Yolu:"),
+        ]):
+            lbl = QLabel(label)
+            lbl.setObjectName("MutedText")
+            val = QLabel("—")
+            val.setWordWrap(True)
+            self.upd_fields[key] = val
+            ggrid.addWidget(lbl, r, 0)
+            ggrid.addWidget(val, r, 1)
+        ggrid.setColumnStretch(1, 1)
+        gl.addLayout(ggrid)
+
+        self.upd_timer_cb = QCheckBox(
+            "Yeni tema/KWin güncellemesi çıktığında masaüstü bildirimi gönder (glass-update-check.timer)"
+        )
+        self.upd_timer_cb.toggled.connect(self.toggle_update_timer)
+        gl.addWidget(self.upd_timer_cb)
+
+        grow = QHBoxLayout()
+        grow.setSpacing(8)
+        btn_chk = QPushButton("Güncellemeleri Şimdi Denetle")
+        btn_chk.setIcon(QIcon.fromTheme("view-refresh"))
+        btn_chk.clicked.connect(self.check_updates_async)
+
+        self.btn_pull_update = QPushButton("GitHub'dan Güncelle ve Uygula")
+        self.btn_pull_update.setObjectName("PrimaryButton")
+        self.btn_pull_update.setIcon(QIcon.fromTheme("system-software-update"))
+        self.btn_pull_update.clicked.connect(self.update_theme_from_github)
+
+        btn_logout = QPushButton("Oturumu Kapat")
+        btn_logout.setIcon(QIcon.fromTheme("system-log-out"))
+        btn_logout.clicked.connect(self.confirm_logout)
+
+        grow.addWidget(btn_chk)
+        grow.addWidget(self.btn_pull_update)
+        grow.addStretch()
+        grow.addWidget(btn_logout)
+        gl.addLayout(grow)
+        lay.addWidget(g_card)
+
+        lay.addStretch()
+        return self._wrap_scroll(page)
+
     def _switch_page(self, index: int):
         self.pages.setCurrentIndex(index)
         for i, btn in enumerate(self.nav_buttons):
@@ -737,6 +911,16 @@ class GlassCenterWindow(QMainWindow):
                 background: {card_bg};
                 border: 1px solid {border};
                 border-radius: 12px;
+            }}
+            QFrame#AlertBanner {{
+                background: rgba(229, 150, 106, 0.18);
+                border: 1.5px solid {accent};
+                border-radius: 10px;
+            }}
+            QLabel#AlertText {{
+                font-size: 12.5px;
+                font-weight: 600;
+                color: {fg};
             }}
             QFrame#ThemeCard {{
                 background: {card_bg};
@@ -872,6 +1056,178 @@ class GlassCenterWindow(QMainWindow):
         classes = [c.strip() for c in raw_cls.replace("\\n", "\n").splitlines() if c.strip()]
         self._all_classes = sorted(set(classes), key=str.lower)
         self._filter_classes(self.filter_input.text())
+
+        # Updates & Maintenance tab live state
+        has_kwin_dev = os.path.isfile("/usr/include/kwin/effect/effect.h") or os.path.isdir("/usr/lib64/cmake/KWin")
+        self.upd_fields["build_ready"].setText(
+            "Hazır (kwin-devel kurulu)" if has_kwin_dev else "Eksik (kwin-devel gerekli)"
+        )
+        self._set_checkbox_silent(
+            self.kwin_watch_cb, self._is_unit_active("glass-blur-watch.path")
+        )
+        self._set_checkbox_silent(
+            self.upd_timer_cb, self._is_unit_active("glass-update-check.timer")
+        )
+
+    def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
+        cb.blockSignals(True)
+        cb.setChecked(checked)
+        cb.blockSignals(False)
+
+    def _is_unit_active(self, unit: str) -> bool:
+        try:
+            r = subprocess.run(
+                ["systemctl", "--user", "is-active", unit],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            return r.returncode == 0
+        except Exception:
+            return False
+
+    def _refresh_all(self):
+        self.refresh_state()
+        self.check_updates_async()
+
+    def check_updates_async(self):
+        if self.chk_proc.state() != QProcess.ProcessState.NotRunning:
+            return
+        checker = find_tool("glass-guncelleme-kontrol")
+        if not os.path.isfile(checker) and not shutil.which(checker):
+            return
+        self.repo_badge.setText("Denetleniyor...")
+        self.chk_proc.start(checker, ["--json"])
+
+    def _on_update_check_done(self, code: int, _status):
+        raw = bytes(self.chk_proc.readAllStandardOutput()).decode("utf-8", errors="replace").strip()
+        if code != 0 or not raw:
+            self.repo_badge.setText("Denetlenemedi")
+            return
+        try:
+            info = json.loads(raw)
+        except Exception:
+            self.repo_badge.setText("Denetlenemedi")
+            return
+        self._last_update_info = info
+
+        kcur = info.get("kwin_cur") or "—"
+        ksav = info.get("kwin_saved") or "yok"
+        self.upd_fields["kwin_cmp"].setText(f"{kcur}  (kayıtlı: {ksav})")
+        kdnf = info.get("kwin_dnf_update") or ""
+        self.upd_fields["kwin_dnf"].setText(f"{kdnf} (dnf5 güncellemesi bekliyor)" if kdnf else "Yok (güncel)")
+
+        lsha = info.get("local_sha") or ""
+        rsha = info.get("remote_sha") or ""
+        rmsg = info.get("remote_msg") or ""
+        rdir = info.get("repo_dir") or "Bulunamadı (güncelleme sırasında klonlanır)"
+        self.upd_fields["local_ver"].setText(lsha[:7] if lsha else "bilinmiyor")
+        self.upd_fields["remote_ver"].setText(f"{rsha[:7]} — {rmsg}" if rsha else "Ulaşılamadı")
+        self.upd_fields["repo_path"].setText(rdir)
+
+        kwin_sync = bool(info.get("kwin_needs_sync"))
+        repo_upd = bool(info.get("repo_update"))
+
+        if kwin_sync:
+            self.kwin_sync_badge.setText("Eşitleme Gerekli!")
+        else:
+            self.kwin_sync_badge.setText("Uyumlu")
+
+        if repo_upd:
+            self.repo_badge.setText("Güncelleme Var!")
+        elif rsha:
+            self.repo_badge.setText("Güncel")
+        else:
+            self.repo_badge.setText("Çevrimdışı")
+
+        # Update top global banner
+        if kwin_sync:
+            reason = info.get("kwin_reason") or "KWin sürümü değişti"
+            self.alert_lbl.setText(f"KWin / Better Blur DX eşitleme gerekiyor: {reason}")
+            self.alert_btn.setText("Şimdi Eşitle")
+            self._banner_action = "kwin"
+            self.alert_banner.setVisible(True)
+        elif repo_upd:
+            self.alert_lbl.setText(f"Yeni Glass Tema güncellemesi mevcut ({rsha[:7]}): {rmsg}")
+            self.alert_btn.setText("Şimdi Güncelle")
+            self._banner_action = "repo"
+            self.alert_banner.setVisible(True)
+        elif kdnf:
+            self.alert_lbl.setText(f"Sistemde bekleyen yeni KWin paketi var ({kdnf}). Güncelleme sonrası Better Blur DX otomatik kontrol edilecek.")
+            self.alert_btn.setText("Bakım Sekmesi")
+            self._banner_action = "tab"
+            self.alert_banner.setVisible(True)
+        else:
+            self.alert_banner.setVisible(False)
+            self._banner_action = None
+
+    def _trigger_banner_action(self):
+        if self._banner_action == "kwin":
+            self.run_cmd([find_tool("glass-blur"), "guncelle"], "Better Blur DX KWin ile eşitleniyor...")
+        elif self._banner_action == "repo":
+            self.update_theme_from_github()
+        elif self._banner_action == "tab":
+            self._switch_page(3)
+
+    def toggle_kwin_watcher(self, enabled: bool):
+        unit = "glass-blur-watch.path"
+        if enabled:
+            subprocess.run(["systemctl", "--user", "enable", "--now", unit], check=False)
+            self.status_lbl.setText("KWin otomatik izleyicisi açıldı.")
+        else:
+            subprocess.run(["systemctl", "--user", "disable", "--now", unit], check=False)
+            self.status_lbl.setText("KWin otomatik izleyicisi kapatıldı.")
+        self.refresh_state()
+
+    def toggle_update_timer(self, enabled: bool):
+        unit = "glass-update-check.timer"
+        if enabled:
+            subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+            subprocess.run(["systemctl", "--user", "enable", "--now", unit], check=False)
+            self.status_lbl.setText("Masaüstü güncelleme bildirim zamanlayıcısı açıldı.")
+        else:
+            subprocess.run(["systemctl", "--user", "disable", "--now", unit], check=False)
+            self.status_lbl.setText("Masaüstü güncelleme bildirim zamanlayıcısı kapatıldı.")
+        self.refresh_state()
+
+    def show_autobuild_log(self):
+        log_path = Path("/tmp/glass-blur-autobuild.log")
+        self.log_toggle_btn.setChecked(True)
+        if log_path.is_file():
+            self.log_view.appendPlainText("=== /tmp/glass-blur-autobuild.log ===")
+            self.log_view.appendPlainText(log_path.read_text(encoding="utf-8", errors="replace")[-4000:])
+        else:
+            self.log_view.appendPlainText("Henüz otomatik arka plan derleme günlüğü oluşmamış (/tmp/glass-blur-autobuild.log yok).")
+
+    def update_theme_from_github(self):
+        repo_dir = self._last_update_info.get("repo_dir") or ""
+        if not repo_dir or not os.path.isdir(os.path.join(repo_dir, ".git")):
+            repo_dir = str(HOME / "Projeler/kde-glass-theme")
+        mode = detect_active_mode()
+        script = (
+            f'set -euo pipefail; '
+            f'if [[ -d "{repo_dir}/.git" ]]; then git -C "{repo_dir}" pull --ff-only; '
+            f'else mkdir -p "$(dirname "{repo_dir}")" && git clone --depth 1 https://github.com/akdrhmz/kde-glass-theme.git "{repo_dir}"; fi; '
+            f'"{repo_dir}/kur.sh" --mod "{mode}"'
+        )
+        self.run_cmd(
+            ["bash", "-c", script],
+            "GitHub'dan Glass Tema güncelleniyor...",
+            after=lambda _c: QTimer.singleShot(500, self.check_updates_async),
+        )
+
+    def confirm_logout(self):
+        ans = QMessageBox.question(
+            self,
+            "Oturumu Kapat",
+            "Yeni KWin / Better Blur DX eklentisinin aktif olması için oturum kapatılsın mı?",
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            qdbus = find_qdbus()
+            if qdbus:
+                subprocess.run([qdbus, "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logout"], check=False)
+            else:
+                subprocess.run(["loginctl", "terminate-user", os.environ.get("USER", "")], check=False)
 
     def _filter_classes(self, text: str):
         needle = text.strip().lower()
