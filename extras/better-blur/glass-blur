@@ -138,8 +138,8 @@ apply_kwin_config() {
     kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
     kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_translucencyEnabled true
 
-    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurStrength 13
-    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key NoiseStrength 2
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurStrength 15
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key NoiseStrength 3
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurMatching true
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurNonMatching false
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDecorations true
@@ -179,9 +179,9 @@ if order_key == "rules":
 
 cfg["glass-blur-apps"] = {
     "Description": "Glass Blur — Sistem Uygulamaları (QML + KCalc)",
-    "opacityactive": "88",
+    "opacityactive": "80",
     "opacityactiverule": "2",
-    "opacityinactive": "84",
+    "opacityinactive": "74",
     "opacityinactiverule": "2",
     "types": "1",
     "wmclass": r"^(systemsettings|org\.kde\.kcmshell6|kcmshell6|org\.kde\.discover|plasma-discover|org\.kde\.plasma-systemmonitor|plasma-systemmonitor|org\.kde\.kinfocenter|kinfocenter|org\.kde\.plasma-welcome|plasma-welcome|org\.kde\.elisa|elisa|org\.kde\.kcalc|kcalc)$",

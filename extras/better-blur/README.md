@@ -27,7 +27,7 @@ Bu modül **`kwin-effects-better-blur-dx`** + güvenli KWin pencere kurallarıyl
 
 ## Kapsanan ve Hariç Tutulan Uygulamalar
 
-- **Sistem uygulamaları (aktif `%88`, pasif `%84` + force blur):** Sistem Ayarları (`systemsettings`), tekil ayar modülleri (`kcmshell6`), Keşfet (`org.kde.discover`), Sistem Gözlemcisi (`org.kde.plasma-systemmonitor`), Bilgi Merkezi (`org.kde.kinfocenter`), Hoş Geldiniz (`org.kde.plasma-welcome`), Elisa (`org.kde.elisa`), KCalc (`org.kde.kcalc`).
+- **Sistem uygulamaları (aktif `%80`, pasif `%74` + force blur):** Sistem Ayarları (`systemsettings`), tekil ayar modülleri (`kcmshell6`), Keşfet (`org.kde.discover`), Sistem Gözlemcisi (`org.kde.plasma-systemmonitor`), Bilgi Merkezi (`org.kde.kinfocenter`), Hoş Geldiniz (`org.kde.plasma-welcome`), Elisa (`org.kde.elisa`), KCalc (`org.kde.kcalc`).
 - **Tarayıcılar (aktif `%94`, pasif `%88` + force blur):** Firefox (+ yarı saydam cam üst sekme/adres çubuğu) ve Microsoft Edge Beta — web sayfaları ve videolar bozulmadan hafif cam hissi verir.
 - **GTK3 & GTK4 / Libadwaita uygulamaları (CSS arka plan saydamlığı + force blur):** Flatseal, Bottles, Extension Manager, Mission Center, Resources, GNOME Disks, Nautilus, Text Editor, Calculator, GIMP, Inkscape, LibreOffice, Pavucontrol vb. — pencere opaklığını düşürmeden yalnızca arka planı buzlu cam yapar (metin/simgeler `%100` net kalır) ve dış CSD gölge halelerini temizler. Listede olmayan herhangi bir GTK/Flatpak uygulaması için: `glass-blur sinif-ekle <wmclass>`.
 - **Kvantum'a bırakılanlar (çifte saydamlık yok):** Dolphin, Konsole, Kate, Ark, Partition Manager.

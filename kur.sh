@@ -138,8 +138,8 @@ if command -v microsoft-edge-beta >/dev/null 2>&1; then
 fi
 
 echo "==> 5/8 KWin (Blur, Alt+Tab, Şarkı Sözleri Üstte Tut), KRunner ve Kilit Ekranı ayarlanıyor..."
-kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 13
-kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 2
+kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 15
+kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 3
 kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
 kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
 kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_translucencyEnabled true
