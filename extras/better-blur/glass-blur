@@ -184,7 +184,7 @@ cfg["glass-blur-apps"] = {
     "opacityinactive": "74",
     "opacityinactiverule": "2",
     "types": "1",
-    "wmclass": r"^(systemsettings|org\.kde\.kcmshell6|kcmshell6|org\.kde\.discover|plasma-discover|org\.kde\.plasma-systemmonitor|plasma-systemmonitor|org\.kde\.kinfocenter|kinfocenter|org\.kde\.plasma-welcome|plasma-welcome|org\.kde\.elisa|elisa|org\.kde\.kcalc|kcalc)$",
+    "wmclass": r"^(systemsettings|org\\.kde\\.kcmshell6|kcmshell6|org\\.kde\\.discover|plasma-discover|org\\.kde\\.plasma-systemmonitor|plasma-systemmonitor|org\\.kde\\.kinfocenter|kinfocenter|org\\.kde\\.plasma-welcome|plasma-welcome|org\\.kde\\.elisa|elisa|org\\.kde\\.kcalc|kcalc)$",
     "wmclassmatch": "3",
 }
 
@@ -195,7 +195,7 @@ cfg["glass-blur-browsers"] = {
     "opacityinactive": "88",
     "opacityinactiverule": "2",
     "types": "1",
-    "wmclass": r"^(org\.mozilla\.firefox|firefox|microsoft-edge-beta|microsoft-edge)$",
+    "wmclass": r"^(org\\.mozilla\\.firefox|firefox|microsoft-edge-beta|microsoft-edge)$",
     "wmclassmatch": "3",
 }
 
