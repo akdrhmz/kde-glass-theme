@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Glass Tema Merkezi
+Name[en]=Glass Theme Center
+Comment=KDE Plasma 6 Glass tema, duvar kağıdı, giriş ekranı, GTK ve Better Blur DX ayarlarını yönetir
+Comment[en]=Manage KDE Plasma 6 Glass theme, wallpaper, login screen, GTK, and Better Blur DX settings
+Exec=__HOME__/.local/bin/glass-merkez
+Icon=preferences-desktop-theme
+Terminal=false
+Categories=Settings;DesktopSettings;Qt;KDE;
+Keywords=glass;tema;theme;blur;kvantum;gtk;wallpaper;login;
+StartupWMClass=glass-merkez

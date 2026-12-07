@@ -97,10 +97,12 @@ echo "==> 2/8 Plasmoidler kuruluyor (Kurve+MPRIS+Sözler, BetterModernClock, And
 cp -a "$REPO_DIR/plasmoids/." "$HOME/.local/share/plasma/plasmoids/"
 chmod 700 "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer/contents/ui/tools/commandMonitor" 2>/dev/null || true
 
-echo "==> 3/8 tema-degistir ve glass-login-uygula araçları kuruluyor..."
+echo "==> 3/8 tema-degistir, glass-login-uygula ve Glass Tema Merkezi kuruluyor..."
 install -m 755 "$REPO_DIR/bin/tema-degistir" "$HOME/.local/bin/tema-degistir"
 install -m 755 "$REPO_DIR/bin/glass-login-uygula" "$HOME/.local/bin/glass-login-uygula"
+install -m 755 "$REPO_DIR/bin/glass-merkez" "$HOME/.local/bin/glass-merkez"
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
+sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/glass-merkez.desktop" > "$HOME/.local/share/applications/glass-merkez.desktop"
 
 echo "==> 4/8 Firefox & Edge tema uyumu kuruluyor..."
 declare -A SEEN_FF_PROFS=()
@@ -174,8 +176,8 @@ if $INSTALL_DEPS; then
     if command -v dnf5 >/dev/null 2>&1; then
         pkexec bash -c '
             dnf5 copr enable -y scujas/plasma-applet-appgrid || true
-            dnf5 install -y kvantum breeze-gtk cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna plasma-applet-appgrid || \
-            dnf5 install -y kvantum breeze-gtk cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna
+            dnf5 install -y kvantum breeze-gtk python3-pyqt6 cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna plasma-applet-appgrid || \
+            dnf5 install -y kvantum breeze-gtk python3-pyqt6 cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna
         '
     fi
     if [[ ! -d "$HOME/.local/share/icons/Fluent-orange-dark" ]]; then

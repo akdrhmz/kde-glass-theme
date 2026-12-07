@@ -113,9 +113,14 @@ Ayrıntılı uygulama listesi için: [`extras/better-blur/README.md`](extras/bet
 
 ---
 
-## Hızlı Tema Geçişi
+## Hızlı Tema Geçişi & Grafik Arayüz (**Glass Tema Merkezi**)
 
-Sistem Ayarları → **Genel Tema** altından veya terminal / KRunner (**"Tema Değiştir"**) üzerinden:
+Uygulama menüsünden (AppGrid / KRunner) **"Glass Tema Merkezi"** aratarak (veya `glass-merkez`) tüm ayarları grafik arayüzden yönetebilirsin:
+- **Tema & Duvar Kağıdı:** `Glass Koyu` / `Glass Açık` / `Alacakaranlık` önizleme kartlarıyla tek tıkla geçiş, duvar kağıdı seçici ve **Masaüstü + Kilit + Plasma Login** tek tuşla eşitleme.
+- **Buzlu Cam & Blur:** Canlı KWin / Better Blur DX / ABI durumu, tek tıkla kur/güncelle/kaldır, **Bulanıklık Gücü & Kumlanma** kaydırıcıları ve **GTK3/GTK4 buzlu cam** aç/kapat anahtarı.
+- **Uygulama Listesi:** Listede olmayan bir GTK/Flatpak uygulamasına buzlu cam eklemek için **"Pencereye Tıklayıp Seç"** aracı.
+
+Terminalden hızlı geçiş için:
 
 ```bash
 tema-degistir koyu
@@ -129,7 +134,7 @@ tema-degistir toggle
 ## Başka Bir Dağıtımda (Arch / Ubuntu / openSUSE) Kurulum
 
 `./kur.sh --panel` tüm tema, plasmoid ve panel ayarlarını dağıtım bağımsız kurar. Yalnızca şu bağımlılıkları kendi paket yöneticinden kurman yeterlidir:
-- `kvantum`, `breeze-gtk`, `cava`, `gettext`, `qt6-websockets` (QML modülü dahil), `python-websockets`, `jetbrains-mono` fontu (`Anurati` ve `Poppins` fontları pakete dahildir)
+- `kvantum`, `breeze-gtk`, `python3-pyqt6`, `cava`, `gettext`, `qt6-websockets` (QML modülü dahil), `python-websockets`, `jetbrains-mono` fontu (`Anurati` ve `Poppins` fontları pakete dahildir)
 - **AppGrid Launcher:** [`xarbit/plasma6-applet-appgrid`](https://github.com/xarbit/plasma6-applet-appgrid)
 - **Fluent Orange Simgeler:** [`vinceliuice/Fluent-icon-theme`](https://github.com/vinceliuice/Fluent-icon-theme) (`./install.sh orange`)
 - **Bibata İmleçler:** [`ful1e5/Bibata_Cursor`](https://github.com/ful1e5/Bibata_Cursor/releases) (`Bibata-Modern-Classic` ve `Bibata-Modern-Ice`)

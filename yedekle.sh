@@ -39,6 +39,12 @@ sed "s|$HOME|__HOME__|g" "$HOME/.local/share/applications/tema-degistir.desktop"
 if [[ -f "$HOME/.local/bin/glass-login-uygula" ]]; then
     cp -a "$HOME/.local/bin/glass-login-uygula" "$REPO_DIR/bin/glass-login-uygula"
 fi
+if [[ -f "$HOME/.local/bin/glass-merkez" ]]; then
+    cp -a "$HOME/.local/bin/glass-merkez" "$REPO_DIR/bin/glass-merkez"
+fi
+if [[ -f "$HOME/.local/share/applications/glass-merkez.desktop" ]]; then
+    sed "s|$HOME|__HOME__|g" "$HOME/.local/share/applications/glass-merkez.desktop" > "$REPO_DIR/bin/glass-merkez.desktop"
+fi
 if [[ -f "$HOME/.local/bin/glass-blur" ]]; then
     cp -a "$HOME/.local/bin/glass-blur" "$REPO_DIR/extras/better-blur/glass-blur"
 fi
