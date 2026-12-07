@@ -6,9 +6,13 @@ MODE="koyu"
 SHOW_CLOCK="true"
 SYNC_LOCK=true
 DM_TARGET="auto"
+ACTION=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --install-auto-sync) ACTION="install-auto-sync"; shift ;;
+        --remove-auto-sync) ACTION="remove-auto-sync"; shift ;;
+        --auto) ACTION="auto"; shift ;;
         --wallpaper|--duvarkagidi|-w) WALLPAPER="${2:-}"; shift 2 ;;
         --mod|-m) MODE="${2:-koyu}"; shift 2 ;;
         --dm) DM_TARGET="${2:-auto}"; shift 2 ;;
@@ -31,6 +35,9 @@ Seçenekler:
   --dm auto|plasmalogin|sddm|ikisi  Hedef giriş yöneticisi (varsayılan: auto)
   --saat ac|kapat                 Giriş ekranı saati (varsayılan: ac)
   --no-lock                       Kilit ekranı duvar kağıdına dokunma
+  --install-auto-sync             Şifresiz otomatik giriş ekranı eşitleme yardımcısını ve Polkit kuralını kurar
+  --remove-auto-sync              Şifresiz otomatik eşitleme yardımcısını ve Polkit kuralını kaldırır
+  --auto                          Kuruluysa şifresiz otomatik eşitlemeyi çalıştırır
 EOF
             exit 0
             ;;
@@ -45,6 +52,58 @@ EOF
             ;;
     esac
 done
+
+if [[ "$ACTION" == "auto" ]]; then
+    if [[ -x /usr/local/libexec/glass-login-sync && -f /etc/polkit-1/rules.d/50-glass-login-sync.rules ]]; then
+        exec pkexec /usr/local/libexec/glass-login-sync
+    fi
+    echo "Otomatik şifresiz giriş ekranı eşitleme kurulu değil (--install-auto-sync ile kurabilirsin)." >&2
+    exit 1
+fi
+
+if [[ "$ACTION" == "remove-auto-sync" ]]; then
+    pkexec bash -euo pipefail -c '
+        rm -f /usr/local/libexec/glass-login-sync \
+              /usr/share/polkit-1/actions/org.kadir.glass.login-sync.policy \
+              /etc/polkit-1/rules.d/50-glass-login-sync.rules
+    '
+    echo "Şifresiz otomatik giriş ekranı eşitleme kaldırıldı."
+    exit 0
+fi
+
+if [[ "$ACTION" == "install-auto-sync" ]]; then
+    SRC_DIR=""
+    REPO_PATH_FILE="$HOME/.local/state/glass-theme/repo-path"
+    if [[ -f "$REPO_PATH_FILE" ]]; then
+        CAND="$(cat "$REPO_PATH_FILE" 2>/dev/null || true)/extras/login-sync"
+        [[ -f "$CAND/glass-login-sync" ]] && SRC_DIR="$CAND"
+    fi
+    if [[ -z "$SRC_DIR" && -f "$HOME/.local/share/glass-theme/login-sync/glass-login-sync" ]]; then
+        SRC_DIR="$HOME/.local/share/glass-theme/login-sync"
+    fi
+    if [[ -z "$SRC_DIR" ]]; then
+        SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+        [[ -f "$SCRIPT_DIR/../extras/login-sync/glass-login-sync" ]] && SRC_DIR="$SCRIPT_DIR/../extras/login-sync"
+    fi
+    if [[ -z "$SRC_DIR" ]]; then
+        echo "Hata: extras/login-sync kaynak dosyaları bulunamadı." >&2
+        exit 1
+    fi
+    # Ensure current-wallpaper.jpg cache exists before first sync
+    if [[ -x "$HOME/.local/bin/glass-duvarkagidi-esitle" ]]; then
+        "$HOME/.local/bin/glass-duvarkagidi-esitle" --detect >/dev/null 2>&1 || true
+    fi
+    CALLER_USER="$(id -un)"
+    pkexec env SRC_DIR="$SRC_DIR" CALLER_USER="$CALLER_USER" bash -euo pipefail -c '
+        install -d -m 755 /usr/local/libexec /usr/share/polkit-1/actions /etc/polkit-1/rules.d
+        install -o root -g root -m 755 "$SRC_DIR/glass-login-sync" /usr/local/libexec/glass-login-sync
+        install -o root -g root -m 644 "$SRC_DIR/org.kadir.glass.login-sync.policy" /usr/share/polkit-1/actions/org.kadir.glass.login-sync.policy
+        install -o root -g root -m 644 "$SRC_DIR/50-glass-login-sync.rules" /etc/polkit-1/rules.d/50-glass-login-sync.rules
+        /usr/local/libexec/glass-login-sync "$CALLER_USER"
+    '
+    echo "Şifresiz otomatik giriş ekranı eşitleme kuruldu ve uygulandı."
+    exit 0
+fi
 
 # Auto-detect active desktop wallpaper (supports org.kde.potd Bing/APOD & org.kde.image)
 if [[ -z "$WALLPAPER" ]]; then

@@ -248,14 +248,14 @@ def main():
     from_watcher = "--from-watcher" in args
     force = "--force" in args
 
-    cfg = {"auto_accent": False, "sync_clock_color": True, "sync_lockscreen": True}
+    cfg = {"auto_accent": False, "sync_clock_color": True, "sync_lockscreen": True, "sync_login": False}
     if SYNC_CFG_FILE.is_file():
         try:
             cfg.update(json.loads(SYNC_CFG_FILE.read_text(encoding="utf-8")))
         except Exception:
             pass
 
-    if from_watcher and not (cfg.get("auto_accent") or cfg.get("sync_lockscreen")):
+    if from_watcher and not (cfg.get("auto_accent") or cfg.get("sync_lockscreen") or cfg.get("sync_login")):
         return
 
     path, kind = detect_active_wallpaper()
@@ -289,7 +289,10 @@ def main():
                 pass
         if simge_tool.is_file():
             flag = "--renk" if icon_en else "--kvantum-only"
-            subprocess.run([str(simge_tool), flag, dk, lt], check=False)
+            cmd = [str(simge_tool), flag, dk, lt]
+            if cfg.get("sync_login"):
+                cmd.append("--no-login-sync")
+            subprocess.run(cmd, check=False)
         print(f"Vurgu rengi eşitlendi ({kind}): Koyu={dk}, Açık={lt}, Saat={clock_tint}")
 
     if cfg.get("sync_lockscreen") or force:
@@ -303,6 +306,13 @@ def main():
             check=False,
         )
         print(f"Kilit ekranı duvar kağıdı eşitlendi: {clean_path}")
+
+    if cfg.get("sync_login"):
+        helper = Path("/usr/local/libexec/glass-login-sync")
+        rule = Path("/etc/polkit-1/rules.d/50-glass-login-sync.rules")
+        if helper.is_file() and os.access(helper, os.X_OK) and rule.is_file() and shutil.which("pkexec"):
+            subprocess.run(["pkexec", str(helper)], check=False)
+            print("Giriş ekranı otomatik eşitlendi.")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+# Root-owned narrow helper for passwordless Glass Login (Plasma Login / SDDM) sync.
+# Installed to /usr/local/libexec/glass-login-sync (root:root 0755).
+# Only syncs theme/accent/wallpaper from the invoking user's own home directory.
+set -euo pipefail
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    echo "Hata: Bu yardımcı yalnızca root olarak çalıştırılabilir." >&2
+    exit 1
+fi
+
+CALLER_UID="${PKEXEC_UID:-}"
+if [[ -z "$CALLER_UID" ]]; then
+    # Allow explicit username only when invoked directly by root (e.g. during setup)
+    if [[ $# -eq 1 && "$1" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+        CALLER_UID="$(id -u "$1" 2>/dev/null || true)"
+    fi
+fi
+
+if [[ -z "$CALLER_UID" || ! "$CALLER_UID" =~ ^[0-9]+$ || "$CALLER_UID" -eq 0 ]]; then
+    echo "Hata: Geçerli kullanıcı UID'si belirlenemedi." >&2
+    exit 1
+fi
+
+PASSWD_LINE="$(getent passwd "$CALLER_UID" || true)"
+if [[ -z "$PASSWD_LINE" ]]; then
+    echo "Hata: Kullanıcı bulunamadı (UID=$CALLER_UID)." >&2
+    exit 1
+fi
+
+USER_HOME="$(printf '%s' "$PASSWD_LINE" | cut -d: -f6)"
+if [[ -z "$USER_HOME" || ! -d "$USER_HOME" ]]; then
+    echo "Hata: Ev dizini bulunamadı." >&2
+    exit 1
+fi
+
+# Determine login mode: Glass Light uses light login, Glass Dark / Twilight use dark login
+MODE="koyu"
+if [[ -f "$USER_HOME/.config/plasmarc" ]]; then
+    if grep -qE '^\s*name\s*=\s*glass-light\s*$' "$USER_HOME/.config/plasmarc" 2>/dev/null; then
+        MODE="acik"
+    fi
+fi
+
+# Determine safe wallpaper file within user's home directory
+WALLPAPER=""
+for cand in \
+    "$USER_HOME/.cache/glass-theme/current-wallpaper.jpg" \
+    "$USER_HOME/Pictures/Wallpapers/hummingbird-lily-clean.jpg"; do
+    if [[ -f "$cand" ]]; then
+        REAL_CAND="$(realpath "$cand" 2>/dev/null || true)"
+        if [[ -n "$REAL_CAND" && -f "$REAL_CAND" && "$REAL_CAND" == "$USER_HOME/"* ]]; then
+            WALLPAPER="$REAL_CAND"
+            break
+        fi
+    fi
+done
+
+if [[ -z "$WALLPAPER" ]]; then
+    echo "Hata: Geçerli duvar kağıdı bulunamadı." >&2
+    exit 1
+fi
+
+# Read validated dynamic icon toggle and active accent hex from user's glass-theme state
+ICON_ACCENT_ENABLED=false
+if [[ -f "$USER_HOME/.local/state/glass-theme/icon-accent.json" ]]; then
+    if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("enabled", False) else 1)' \
+        "$USER_HOME/.local/state/glass-theme/icon-accent.json" 2>/dev/null; then
+        ICON_ACCENT_ENABLED=true
+    fi
+fi
+
+ACCENT_KEY="dark"
+[[ "$MODE" == "acik" ]] && ACCENT_KEY="light"
+ACCENT_HEX=""
+if [[ -f "$USER_HOME/.local/state/glass-theme/accent.json" ]]; then
+    ACCENT_HEX="$(python3 -c 'import json,re,sys; v=str(json.load(open(sys.argv[1])).get(sys.argv[2],"")); print(v if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else "")' \
+        "$USER_HOME/.local/state/glass-theme/accent.json" "$ACCENT_KEY" 2>/dev/null || true)"
+fi
+
+if [[ "$MODE" == "acik" ]]; then
+    COLOR_SCHEME="GlassLight"
+    PLASMA_THEME="glass-light"
+    if $ICON_ACCENT_ENABLED && [[ -d "$USER_HOME/.local/share/icons/Fluent-glass-light" ]]; then
+        ICON_THEME="Fluent-glass-light"
+    else
+        ICON_THEME="Fluent-orange-light"
+    fi
+    CURSOR_THEME="Bibata-Modern-Ice"
+    WIDGET_STYLE="kvantum"
+    KVANTUM_THEME="GlassLight"
+    BG_HEX="#f3f5f8"
+    [[ -n "$ACCENT_HEX" ]] || ACCENT_HEX="#d47a4a"
+else
+    COLOR_SCHEME="GlassDark"
+    PLASMA_THEME="glass-dark"
+    if $ICON_ACCENT_ENABLED && [[ -d "$USER_HOME/.local/share/icons/Fluent-glass-dark" ]]; then
+        ICON_THEME="Fluent-glass-dark"
+    else
+        ICON_THEME="Fluent-orange-dark"
+    fi
+    CURSOR_THEME="Bibata-Modern-Classic"
+    WIDGET_STYLE="kvantum-dark"
+    KVANTUM_THEME="GlassDark"
+    BG_HEX="#14181e"
+    [[ -n "$ACCENT_HEX" ]] || ACCENT_HEX="#e5966a"
+fi
+
+# Detect active display manager (plasmalogin vs SDDM)
+TARGET_PLASMALOGIN=false
+TARGET_SDDM=false
+DM_SVC="$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)"
+case "$DM_SVC" in
+    *plasmalogin*) TARGET_PLASMALOGIN=true ;;
+    *sddm*) TARGET_SDDM=true ;;
+esac
+if ! $TARGET_PLASMALOGIN && ! $TARGET_SDDM; then
+    if id plasmalogin >/dev/null 2>&1 || [[ -f /etc/plasmalogin.conf ]]; then
+        TARGET_PLASMALOGIN=true
+    fi
+    if command -v sddm >/dev/null 2>&1 || [[ -d /usr/share/sddm/themes ]]; then
+        TARGET_SDDM=true
+    fi
+fi
+
+if ! $TARGET_PLASMALOGIN && ! $TARGET_SDDM; then
+    exit 0
+fi
+
+EXT="${WALLPAPER##*.}"
+[[ -n "$EXT" && "$EXT" != "$WALLPAPER" && "$EXT" =~ ^[a-zA-Z0-9]+$ ]] || EXT="jpg"
+DEST_DIR="/usr/share/wallpapers/GlassLogin"
+DEST_FILE="$DEST_DIR/wallpaper.$EXT"
+
+# 1. Sync wallpaper system-wide
+install -d -m 755 "$DEST_DIR"
+rm -f "$DEST_DIR"/wallpaper.*
+install -m 644 "$WALLPAPER" "$DEST_FILE"
+if [[ -d /usr/share/wallpapers/HummingbirdLily ]]; then
+    install -m 644 "$WALLPAPER" /usr/share/wallpapers/HummingbirdLily/hummingbird-lily-clean.jpg
+fi
+
+# 2. Sync Glass color-schemes, plasma themes, Kvantum and dynamic icons
+install -d -m 755 /usr/share/color-schemes /usr/share/plasma/desktoptheme /usr/share/icons /usr/share/Kvantum
+for f in GlassDark.colors GlassLight.colors; do
+    [[ -f "$USER_HOME/.local/share/color-schemes/$f" ]] && install -m 644 "$USER_HOME/.local/share/color-schemes/$f" "/usr/share/color-schemes/$f"
+done
+for t in glass-dark glass-light; do
+    if [[ -d "$USER_HOME/.local/share/plasma/desktoptheme/$t" ]]; then
+        rm -rf "/usr/share/plasma/desktoptheme/$t"
+        cp -a "$USER_HOME/.local/share/plasma/desktoptheme/$t" "/usr/share/plasma/desktoptheme/$t"
+        chown -Rh root:root "/usr/share/plasma/desktoptheme/$t"
+        chmod -R u=rwX,go=rX "/usr/share/plasma/desktoptheme/$t"
+    fi
+done
+for kv in Glass GlassDark GlassLight; do
+    KV_SRC=""
+    if [[ -d "$USER_HOME/.local/share/Kvantum/$kv" ]]; then
+        KV_SRC="$USER_HOME/.local/share/Kvantum/$kv"
+    elif [[ -d "$USER_HOME/.config/Kvantum/$kv" ]]; then
+        KV_SRC="$USER_HOME/.config/Kvantum/$kv"
+    fi
+    if [[ -n "$KV_SRC" ]]; then
+        rm -rf "/usr/share/Kvantum/$kv"
+        cp -a "$KV_SRC" "/usr/share/Kvantum/$kv"
+        chown -Rh root:root "/usr/share/Kvantum/$kv"
+        chmod -R u=rwX,go=rX "/usr/share/Kvantum/$kv"
+    fi
+done
+for ic in Fluent-glass-dark Fluent-glass-light Fluent-glass-twilight; do
+    if [[ -d "$USER_HOME/.local/share/icons/$ic" ]]; then
+        rm -rf "/usr/share/icons/$ic"
+        cp -a "$USER_HOME/.local/share/icons/$ic" "/usr/share/icons/$ic"
+        chown -Rh root:root "/usr/share/icons/$ic"
+        chmod -R u=rwX,go=rX "/usr/share/icons/$ic" 2>/dev/null || true
+    fi
+done
+
+sync_greeter_user_config() {
+    local guser="$1"
+    local default_home="$2"
+    id "$guser" >/dev/null 2>&1 || return 0
+    local ghome
+    ghome="$(getent passwd "$guser" | cut -d: -f6)"
+    [[ -n "$ghome" ]] || ghome="$default_home"
+    install -d -m 755 -o "$guser" -g "$guser" "$ghome/.config" "$ghome/.config/Kvantum"
+
+    if [[ -f "$USER_HOME/.config/kdeglobals" ]]; then
+        cp -f "$USER_HOME/.config/kdeglobals" "$ghome/.config/kdeglobals"
+    fi
+    kwriteconfig6 --file "$ghome/.config/kdeglobals" --group General --key ColorScheme "$COLOR_SCHEME"
+    kwriteconfig6 --file "$ghome/.config/kdeglobals" --group Icons --key Theme "$ICON_THEME"
+    kwriteconfig6 --file "$ghome/.config/kdeglobals" --group KDE --key widgetStyle "$WIDGET_STYLE"
+
+    python3 - "$ghome/.config/kdeglobals" "$ACCENT_HEX" <<'PY'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+hx = sys.argv[2].lstrip("#")
+if len(hx) != 6 or not p.is_file():
+    sys.exit(0)
+r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+rgb = f"{r},{g},{b}"
+rgb_alt = f"{max(0, min(255, int(r * 0.84)))},{max(0, min(255, int(g * 0.84)))},{max(0, min(255, int(b * 0.84)))}"
+updates = {
+    "General": {"AccentColor": rgb},
+    "Colors:Selection": {"BackgroundNormal": rgb, "BackgroundAlternate": rgb_alt, "DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:Button": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
+    "Colors:Complementary": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:Header": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:Tooltip": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:View": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:Window": {"DecorationFocus": rgb, "DecorationHover": rgb},
+}
+lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+out, cur, seen = [], None, set()
+def flush():
+    if cur in updates:
+        for k, v in updates[cur].items():
+            if k not in seen:
+                out.append(f"{k}={v}")
+for line in lines:
+    s = line.strip()
+    if s.startswith("[") and s.endswith("]"):
+        flush()
+        cur, seen = s[1:-1], set()
+        out.append(line)
+        continue
+    if cur in updates and "=" in line and not s.startswith("#"):
+        k = line.split("=", 1)[0].strip()
+        if k in updates[cur]:
+            out.append(f"{k}={updates[cur][k]}")
+            seen.add(k)
+            continue
+    out.append(line)
+flush()
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+
+    printf "[General]\ntheme=%s\n" "$KVANTUM_THEME" > "$ghome/.config/Kvantum/kvantum.kvconfig"
+    kwriteconfig6 --file "$ghome/.config/plasmarc" --group Theme --key name "$PLASMA_THEME"
+    kwriteconfig6 --file "$ghome/.config/kcminputrc" --group Mouse --key cursorTheme "$CURSOR_THEME"
+    chown -R "$guser:$guser" "$ghome/.config"
+    chmod 644 "$ghome/.config"/{kdeglobals,plasmarc,kcminputrc} "$ghome/.config/Kvantum/kvantum.kvconfig" 2>/dev/null || true
+    rm -f "$ghome/.cache/icon-cache.kcache" "$ghome/.cache"/plasma_theme_* 2>/dev/null || true
+}
+
+SHOW_CLOCK="true"
+if [[ -f /etc/plasmalogin.conf.d/10-glass-wallpaper.conf ]]; then
+    if grep -qE '^\s*ShowClock\s*=\s*false\s*$' /etc/plasmalogin.conf.d/10-glass-wallpaper.conf 2>/dev/null; then
+        SHOW_CLOCK="false"
+    fi
+fi
+
+if $TARGET_PLASMALOGIN; then
+    install -d -m 755 /etc/plasmalogin.conf.d
+    cat > /etc/plasmalogin.conf.d/10-glass-wallpaper.conf <<EOF
+[Greeter]
+ShowClock=$SHOW_CLOCK
+WallpaperPlugin=org.kde.image
+WallpaperPluginId=org.kde.image
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file://$DEST_FILE
+PreviewImage=file://$DEST_FILE
+EOF
+    chmod 644 /etc/plasmalogin.conf.d/10-glass-wallpaper.conf
+
+    DEST_FILE="$DEST_FILE" SHOW_CLOCK="$SHOW_CLOCK" python3 - <<'PY'
+import os
+path = "/etc/plasmalogin.conf"
+text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+lines = text.splitlines()
+out, skip = [], False
+for line in lines:
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        skip = stripped.startswith("[Greeter]")
+    if not skip:
+        out.append(line)
+while out and out[-1].strip() == "":
+    out.pop()
+block = f"""
+[Greeter]
+ShowClock={os.environ["SHOW_CLOCK"]}
+WallpaperPlugin=org.kde.image
+WallpaperPluginId=org.kde.image
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file://{os.environ["DEST_FILE"]}
+PreviewImage=file://{os.environ["DEST_FILE"]}
+"""
+with open(path, "w", encoding="utf-8") as f:
+    f.write("\n".join(out) + "\n" + block)
+PY
+    chmod 644 /etc/plasmalogin.conf
+    sync_greeter_user_config plasmalogin /var/lib/plasmalogin
+fi
+
+if $TARGET_SDDM; then
+    if [[ -d /usr/share/sddm/themes/breeze ]]; then
+        cat > /usr/share/sddm/themes/breeze/theme.conf.user <<EOF
+[General]
+type=image
+background=$DEST_FILE
+color=$BG_HEX
+showClock=$SHOW_CLOCK
+blur=true
+needsFullUserModel=false
+EOF
+        chmod 644 /usr/share/sddm/themes/breeze/theme.conf.user
+    fi
+    sync_greeter_user_config sddm /var/lib/sddm
+fi
+
+echo "Giriş ekranı otomatik eşitlendi ($MODE, vurgu $ACCENT_HEX)"

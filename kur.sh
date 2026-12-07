@@ -136,6 +136,10 @@ if [[ -d "$REPO_DIR/extras/pipewire" ]]; then
     cp -a "$REPO_DIR/extras/pipewire/client-51-cava-virtual.conf" "$HOME/.config/pipewire/client.conf.d/51-cava-virtual.conf"
     cp -a "$REPO_DIR/extras/pipewire/pulse-51-cava-virtual.conf" "$HOME/.config/pipewire/pipewire-pulse.conf.d/51-cava-virtual.conf"
 fi
+if [[ -d "$REPO_DIR/extras/login-sync" ]]; then
+    mkdir -p "$HOME/.local/share/glass-theme/login-sync"
+    cp -a "$REPO_DIR/extras/login-sync/." "$HOME/.local/share/glass-theme/login-sync/"
+fi
 
 echo "==> 4/8 Firefox & Edge tema uyumu kuruluyor..."
 declare -A SEEN_FF_PROFS=()

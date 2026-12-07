@@ -682,12 +682,12 @@ class GlassCenterWindow(QMainWindow):
         sw_row.addStretch()
         al.addLayout(sw_row)
 
-        wall_acc_btn = QPushButton("Duvar Kağıdından Renk Çek (Bing Dahil)")
+        wall_acc_btn = QPushButton("Duvar Kağıdından Renk Çek")
         wall_acc_btn.setIcon(QIcon.fromTheme("color-picker"))
         wall_acc_btn.clicked.connect(self.extract_wallpaper_accent)
         al.addWidget(wall_acc_btn)
 
-        self.auto_wall_acc_cb = QCheckBox("Duvar kağıdı / Bing değişince rengi otomatik güncelle")
+        self.auto_wall_acc_cb = QCheckBox("Duvar kağıdı değişince rengi otomatik güncelle")
         self.auto_wall_acc_cb.toggled.connect(self.save_wallpaper_sync_prefs)
         al.addWidget(self.auto_wall_acc_cb)
 
@@ -695,9 +695,13 @@ class GlassCenterWindow(QMainWindow):
         self.auto_clock_tint_cb.toggled.connect(self.save_wallpaper_sync_prefs)
         al.addWidget(self.auto_clock_tint_cb)
 
-        self.auto_lock_wall_cb = QCheckBox("Bing / duvar kağıdı değişince kilit ekranını da eşitle")
+        self.auto_lock_wall_cb = QCheckBox("Duvar kağıdı değişince kilit ekranını da eşitle")
         self.auto_lock_wall_cb.toggled.connect(self.save_wallpaper_sync_prefs)
         al.addWidget(self.auto_lock_wall_cb)
+
+        self.auto_login_sync_cb = QCheckBox("Duvar kağıdı ve vurgu rengi değişince giriş ekranını da eşitle (şifresiz)")
+        self.auto_login_sync_cb.toggled.connect(self.toggle_auto_login_sync)
+        al.addWidget(self.auto_login_sync_cb)
 
         self.icon_accent_cb = QCheckBox("Klasör ve Dolphin simgelerini vurgu rengiyle eşitle (Fluent Glass)")
         self.icon_accent_cb.toggled.connect(self.toggle_icon_accent)
@@ -1702,8 +1706,8 @@ class GlassCenterWindow(QMainWindow):
         else:
             self.sched_cb.setChecked(self._is_unit_active("glass-daynight.timer"))
 
-        # Load Wallpaper / Bing auto-sync preferences
-        ws_cfg = {"auto_accent": False, "sync_clock_color": True, "sync_lockscreen": True}
+        # Load wallpaper auto-sync preferences
+        ws_cfg = {"auto_accent": False, "sync_clock_color": True, "sync_lockscreen": True, "sync_login": False}
         if WALL_SYNC_FILE.is_file():
             try:
                 ws_cfg.update(json.loads(WALL_SYNC_FILE.read_text(encoding="utf-8")))
@@ -1712,6 +1716,12 @@ class GlassCenterWindow(QMainWindow):
         self._set_checkbox_silent(self.auto_wall_acc_cb, bool(ws_cfg.get("auto_accent", False)))
         self._set_checkbox_silent(self.auto_clock_tint_cb, bool(ws_cfg.get("sync_clock_color", True)))
         self._set_checkbox_silent(self.auto_lock_wall_cb, bool(ws_cfg.get("sync_lockscreen", True)))
+        login_helper_ready = (
+            os.path.isfile("/usr/local/libexec/glass-login-sync")
+            and os.access("/usr/local/libexec/glass-login-sync", os.X_OK)
+            and os.path.isfile("/etc/polkit-1/rules.d/50-glass-login-sync.rules")
+        )
+        self._set_checkbox_silent(self.auto_login_sync_cb, bool(ws_cfg.get("sync_login", False)) and login_helper_ready)
         ic_en = False
         if ICON_ACCENT_FILE.is_file():
             try:
@@ -1943,24 +1953,61 @@ class GlassCenterWindow(QMainWindow):
         if not res:
             QMessageBox.warning(self, "Okunamadı", "Duvar kağıdı görseli analiz edilemedi.")
             return
-        lbl = f"Bing / {kind}" if kind.startswith("potd:") else "Duvar Kağıdı"
+        lbl = "Günün Resmi" if kind.startswith("potd:") else "Duvar Kağıdı"
         self.apply_custom_accent(res[0], res[1], lbl)
 
-    def save_wallpaper_sync_prefs(self):
+    def _write_wall_sync_cfg(self, sync_login: bool | None = None) -> dict:
         THEME_STATE_DIR.mkdir(parents=True, exist_ok=True)
         cfg = {
             "auto_accent": self.auto_wall_acc_cb.isChecked(),
             "sync_clock_color": self.auto_clock_tint_cb.isChecked(),
             "sync_lockscreen": self.auto_lock_wall_cb.isChecked(),
+            "sync_login": self.auto_login_sync_cb.isChecked() if sync_login is None else bool(sync_login),
         }
         WALL_SYNC_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
-        if cfg["auto_accent"] or cfg["sync_lockscreen"]:
+        if cfg["auto_accent"] or cfg["sync_lockscreen"] or cfg["sync_login"]:
             subprocess.run(["systemctl", "--user", "enable", "--now", "glass-wallpaper-watch.path"], check=False)
-            self.run_cmd([find_tool("glass-duvarkagidi-esitle"), "--force"], "Duvar kağıdı / Bing senkronu etkinleştirildi...")
         else:
             subprocess.run(["systemctl", "--user", "disable", "--now", "glass-wallpaper-watch.path"], check=False)
-            self.status_lbl.setText("Duvar kağıdı / Bing otomatik senkronu kapatıldı.")
+        return cfg
+
+    def save_wallpaper_sync_prefs(self):
+        cfg = self._write_wall_sync_cfg()
+        if cfg["auto_accent"] or cfg["sync_lockscreen"] or cfg["sync_login"]:
+            self.run_cmd([find_tool("glass-duvarkagidi-esitle"), "--force"], "Duvar kağıdı senkronu etkinleştirildi...")
+        else:
+            self.status_lbl.setText("Duvar kağıdı otomatik senkronu kapatıldı.")
+
+    def toggle_auto_login_sync(self, enabled: bool):
+        helper_ready = (
+            os.path.isfile("/usr/local/libexec/glass-login-sync")
+            and os.access("/usr/local/libexec/glass-login-sync", os.X_OK)
+            and os.path.isfile("/etc/polkit-1/rules.d/50-glass-login-sync.rules")
+        )
+        if not enabled:
+            self._write_wall_sync_cfg(sync_login=False)
+            self.status_lbl.setText("Giriş ekranı otomatik eşitleme kapatıldı (elle eşitleyebilirsin).")
+            return
+        if helper_ready:
+            self._write_wall_sync_cfg(sync_login=True)
+            self.run_cmd(["pkexec", "/usr/local/libexec/glass-login-sync"], "Giriş ekranı otomatik eşitleniyor...")
+        else:
+            def _after_install(code: int):
+                if code == 0:
+                    self._write_wall_sync_cfg(sync_login=True)
+                    self._set_checkbox_silent(self.auto_login_sync_cb, True)
+                    self.status_lbl.setText("Şifresiz otomatik giriş ekranı eşitleme kuruldu ve etkinleştirildi.")
+                else:
+                    self._write_wall_sync_cfg(sync_login=False)
+                    self._set_checkbox_silent(self.auto_login_sync_cb, False)
+                    self.status_lbl.setText("Otomatik giriş ekranı eşitleme kurulumu iptal edildi.")
+
+            self.run_cmd(
+                [find_tool("glass-login-uygula"), "--install-auto-sync"],
+                "Şifresiz giriş ekranı eşitleme kuruluyor (tek seferlik şifre)...",
+                after=_after_install,
+            )
 
     def _tint_desktop_clock(self, hex_color: str):
         qdbus = find_qdbus()
@@ -2099,7 +2146,7 @@ class GlassCenterWindow(QMainWindow):
             menu.addAction(act)
 
         menu.addSeparator()
-        act_wall = QAction("Duvar Kağıdından Renk Çek (Bing)", menu)
+        act_wall = QAction("Duvar Kağıdından Renk Çek", menu)
         act_wall.triggered.connect(self.extract_wallpaper_accent)
         menu.addAction(act_wall)
 

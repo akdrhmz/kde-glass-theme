@@ -21,6 +21,9 @@ KV_BASE_DIR = HOME / ".local/share/glass-theme/kvantum-base"
 ACCENT_FILE = STATE_DIR / "accent.json"
 ICON_ACCENT_FILE = STATE_DIR / "icon-accent.json"
 KURVE_ACCENT_FILE = STATE_DIR / "kurve-accent.json"
+WALL_SYNC_FILE = STATE_DIR / "wallpaper-sync.json"
+LOGIN_SYNC_HELPER = Path("/usr/local/libexec/glass-login-sync")
+LOGIN_SYNC_RULE = Path("/etc/polkit-1/rules.d/50-glass-login-sync.rules")
 
 INDEX_TEMPLATE = """[Icon Theme]
 Name={display_name}
@@ -752,13 +755,40 @@ def sync_kurve_visualizer(dark_hex: str, light_hex: str, force_mode: str | None 
             break
 
 
+def trigger_auto_login_sync():
+    """Asynchronously syncs login screen without password if user enabled sync_login and helper is installed."""
+    if not (LOGIN_SYNC_HELPER.is_file() and os.access(LOGIN_SYNC_HELPER, os.X_OK) and LOGIN_SYNC_RULE.is_file()):
+        return
+    if not WALL_SYNC_FILE.is_file():
+        return
+    try:
+        if not bool(json.loads(WALL_SYNC_FILE.read_text(encoding="utf-8")).get("sync_login", False)):
+            return
+    except Exception:
+        return
+    if not shutil.which("pkexec"):
+        return
+    try:
+        subprocess.Popen(
+            ["pkexec", str(LOGIN_SYNC_HELPER)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except Exception:
+        pass
+
+
 def main():
     args = sys.argv[1:]
+    skip_login_sync = "--no-login-sync" in args
     STATE_DIR.mkdir(parents=True, exist_ok=True)
 
     if "--kapat" in args or "kapat" in args:
         ICON_ACCENT_FILE.write_text(json.dumps({"enabled": False}, indent=2), encoding="utf-8")
         apply_icon_theme(False)
+        if not skip_login_sync:
+            trigger_auto_login_sync()
         return
 
     dk, lt = read_accents()
@@ -781,6 +811,8 @@ def main():
         recolor_plasma_and_schemes(dk, lt)
         recolor_firefox_chrome(dk, lt)
         sync_kurve_visualizer(dk, lt)
+        if not skip_login_sync:
+            trigger_auto_login_sync()
         print(f"Kvantum, Plasma, Firefox ve Kurve vurgu rengi güncellendi: Dark={dk}, Light={lt}")
         return
 
@@ -824,6 +856,8 @@ def main():
         ICON_ACCENT_FILE.write_text(json.dumps({"enabled": True}, indent=2), encoding="utf-8")
     if enable:
         apply_icon_theme(True)
+    if not skip_login_sync:
+        trigger_auto_login_sync()
 
 
 if __name__ == "__main__":

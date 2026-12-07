@@ -1,0 +1,9 @@
+// Allow active local admin users (wheel/sudo) to run the fixed Glass login sync helper without password.
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.kadir.glass.login-sync" &&
+        subject.local &&
+        subject.active &&
+        (subject.isInGroup("wheel") || subject.isInGroup("sudo"))) {
+        return polkit.Result.YES;
+    }
+});
