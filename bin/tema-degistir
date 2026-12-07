@@ -88,6 +88,16 @@ PY
     [[ -n "$CUSTOM_ACCENT" ]] && ACCENT="$CUSTOM_ACCENT"
 fi
 
+# Use dynamic Fluent-glass folder overlay icons if enabled by user
+ICON_ACCENT_FILE="$HOME/.local/state/glass-theme/icon-accent.json"
+if [[ -f "$ICON_ACCENT_FILE" ]] && grep -q '"enabled"[[:space:]]*:[[:space:]]*true' "$ICON_ACCENT_FILE"; then
+    if [[ "$GTK_PREFER_DARK" == "1" && -d "$HOME/.local/share/icons/Fluent-glass-dark" ]]; then
+        ICON_THEME="Fluent-glass-dark"
+    elif [[ "$GTK_PREFER_DARK" != "1" && -d "$HOME/.local/share/icons/Fluent-glass-light" ]]; then
+        ICON_THEME="Fluent-glass-light"
+    fi
+fi
+
 mkdir -p "$HOME/.config/Kvantum" "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"
 
 # Base Kvantum theme stays 'Glass' so widgetStyle=kvantum loads Glass (Light)

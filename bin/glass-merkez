@@ -47,6 +47,7 @@ HOME = Path.home()
 STATE_DIR = HOME / ".local/state/glass-blur"
 THEME_STATE_DIR = HOME / ".local/state/glass-theme"
 ACCENT_FILE = THEME_STATE_DIR / "accent.json"
+ICON_ACCENT_FILE = THEME_STATE_DIR / "icon-accent.json"
 SCHEDULE_FILE = THEME_STATE_DIR / "schedule.json"
 WALL_SYNC_FILE = THEME_STATE_DIR / "wallpaper-sync.json"
 TRAY_AUTOSTART_FILE = HOME / ".config/autostart/glass-merkez-tray.desktop"
@@ -682,6 +683,10 @@ class GlassCenterWindow(QMainWindow):
         self.auto_lock_wall_cb = QCheckBox("Bing / duvar kağıdı değişince kilit ekranını da eşitle")
         self.auto_lock_wall_cb.toggled.connect(self.save_wallpaper_sync_prefs)
         al.addWidget(self.auto_lock_wall_cb)
+
+        self.icon_accent_cb = QCheckBox("Klasör simgelerini vurgu rengiyle eşitle (Fluent Glass)")
+        self.icon_accent_cb.toggled.connect(self.toggle_icon_accent)
+        al.addWidget(self.icon_accent_cb)
         al.addStretch()
         extras_row.addWidget(acc_card, 1)
 
@@ -1589,6 +1594,13 @@ class GlassCenterWindow(QMainWindow):
         self._set_checkbox_silent(self.auto_wall_acc_cb, bool(ws_cfg.get("auto_accent", False)))
         self._set_checkbox_silent(self.auto_clock_tint_cb, bool(ws_cfg.get("sync_clock_color", True)))
         self._set_checkbox_silent(self.auto_lock_wall_cb, bool(ws_cfg.get("sync_lockscreen", True)))
+        ic_en = False
+        if ICON_ACCENT_FILE.is_file():
+            try:
+                ic_en = bool(json.loads(ICON_ACCENT_FILE.read_text(encoding="utf-8")).get("enabled", False))
+            except Exception:
+                pass
+        self._set_checkbox_silent(self.icon_accent_cb, ic_en)
         self._set_checkbox_silent(self.tray_auto_cb, TRAY_AUTOSTART_FILE.is_file())
 
     def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
@@ -1745,8 +1757,21 @@ class GlassCenterWindow(QMainWindow):
             c = QColor(dark_hex)
             tint = c.lighter(135).name()
             self._tint_desktop_clock(tint)
+        if self.icon_accent_cb.isChecked():
+            subprocess.run(
+                [find_tool("glass-simge-renk"), "--renk", dark_hex, light_hex],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         self._apply_chrome_style()
         self.status_lbl.setText(f"Vurgu rengi uygulandı: {label or dark_hex} (Koyu {dark_hex} / Açık {light_hex})")
+
+    def toggle_icon_accent(self, enabled: bool):
+        if enabled:
+            self.run_cmd([find_tool("glass-simge-renk"), "--ac"], "Dinamik klasör simgeleri (Fluent Glass) oluşturuluyor...")
+        else:
+            self.run_cmd([find_tool("glass-simge-renk"), "--kapat"], "Klasik Fluent Orange simgelerine dönülüyor...")
 
     def extract_wallpaper_accent(self):
         path, kind = detect_wallpaper_info()

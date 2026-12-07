@@ -110,6 +110,9 @@ fi
 if [[ -f "$REPO_DIR/bin/glass-duvarkagidi-esitle" ]]; then
     install -m 755 "$REPO_DIR/bin/glass-duvarkagidi-esitle" "$HOME/.local/bin/glass-duvarkagidi-esitle"
 fi
+if [[ -f "$REPO_DIR/bin/glass-simge-renk" ]]; then
+    install -m 755 "$REPO_DIR/bin/glass-simge-renk" "$HOME/.local/bin/glass-simge-renk"
+fi
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/glass-merkez.desktop" > "$HOME/.local/share/applications/glass-merkez.desktop"
 
