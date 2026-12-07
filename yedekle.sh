@@ -19,12 +19,15 @@ cp -a "$HOME/.local/share/aurorae/themes/GlassLight" "$REPO_DIR/themes/aurorae/"
 for d in org.kadir.glassdark.desktop org.kadir.glasslight.desktop org.kadir.glasstwilight.desktop; do
     rm -rf "$REPO_DIR/themes/look-and-feel/$d"
     cp -a "$HOME/.local/share/plasma/look-and-feel/$d" "$REPO_DIR/themes/look-and-feel/"
+    if [[ -f "$REPO_DIR/themes/look-and-feel/$d/contents/defaults" ]]; then
+        sed -i "s|$HOME|__HOME__|g" "$REPO_DIR/themes/look-and-feel/$d/contents/defaults"
+    fi
 done
 cp -a "$HOME/.local/share/konsole"/Glass*.{profile,colorscheme} "$REPO_DIR/themes/konsole/"
 rm -rf "$REPO_DIR/plasmoids/luisbocanegra.audio.visualizer"
 cp -a "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer" "$REPO_DIR/plasmoids/"
 cp -a "$HOME/.local/bin/tema-degistir" "$REPO_DIR/bin/tema-degistir"
-cp -a "$HOME/.local/share/applications/tema-degistir.desktop" "$REPO_DIR/bin/tema-degistir.desktop"
+sed "s|$HOME|__HOME__|g" "$HOME/.local/share/applications/tema-degistir.desktop" > "$REPO_DIR/bin/tema-degistir.desktop"
 if [[ -f "$HOME/.local/bin/glass-login-uygula" ]]; then
     cp -a "$HOME/.local/bin/glass-login-uygula" "$REPO_DIR/bin/glass-login-uygula"
 fi

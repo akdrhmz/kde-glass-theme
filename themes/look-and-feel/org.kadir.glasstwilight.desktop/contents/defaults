@@ -11,7 +11,7 @@ Theme=Fluent-orange-light
 name=glass-dark
 
 [Wallpaper]
-Image=file:///home/kadir/Pictures/Wallpapers/hummingbird-lily-clean.jpg
+Image=file://__HOME__/Pictures/Wallpapers/hummingbird-lily-clean.jpg
 
 [kcminputrc][Mouse]
 cursorTheme=Bibata-Modern-Classic

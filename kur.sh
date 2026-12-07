@@ -22,7 +22,7 @@ KDE Plasma 6 Glass Tema Paketi Kurulum Betiği
 
 Kullanım:
   ./kur.sh                     Temalar, plasmoidler, tarayıcı, kilit ekranı ve KWin ayarlarını kurar
-  ./kur.sh --deps              Fedora paketleri (kvantum, cava, qt6-qtwebsockets-devel, haruna,
+  ./kur.sh --deps              Fedora paketleri (kvantum, breeze-gtk, cava, qt6-qtwebsockets-devel, haruna,
                                jetbrains-mono-fonts-all), AppGrid (COPR), Fluent Orange simgeler,
                                Bibata imleçler, Flatpak tema uzantıları ve FancyTasksNG (TR) kurar
   ./kur.sh --panel             Yüzen cam alt paneli (AppGrid + Görselleştirici + FancyTasksNG +
@@ -92,17 +92,22 @@ chmod 700 "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer/co
 echo "==> 3/8 tema-degistir ve glass-login-uygula araçları kuruluyor..."
 install -m 755 "$REPO_DIR/bin/tema-degistir" "$HOME/.local/bin/tema-degistir"
 install -m 755 "$REPO_DIR/bin/glass-login-uygula" "$HOME/.local/bin/glass-login-uygula"
-sed "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
+sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
 
 echo "==> 4/8 Firefox & Edge tema uyumu kuruluyor..."
-if [[ -d "$HOME/.mozilla/firefox" ]]; then
-    for prof in "$HOME/.mozilla/firefox"/*.default-release; do
+declare -A SEEN_FF_PROFS=()
+for ff_base in "$HOME/.mozilla/firefox" "$HOME/.config/mozilla/firefox" "$HOME/.var/app/org.mozilla.firefox/.mozilla/firefox"; do
+    [[ -d "$ff_base" ]] || continue
+    for prof in "$ff_base"/*.default-release "$ff_base"/*.default; do
         [[ -d "$prof" ]] || continue
-        mkdir -p "$prof/chrome"
-        cp -a "$REPO_DIR/browsers/firefox/userChrome.css" "$prof/chrome/userChrome.css"
-        cp -a "$REPO_DIR/browsers/firefox/user.js" "$prof/user.js"
+        real_prof="$(realpath "$prof" 2>/dev/null || echo "$prof")"
+        [[ -n "${SEEN_FF_PROFS[$real_prof]:-}" ]] && continue
+        SEEN_FF_PROFS["$real_prof"]=1
+        mkdir -p "$real_prof/chrome"
+        cp -a "$REPO_DIR/browsers/firefox/userChrome.css" "$real_prof/chrome/userChrome.css"
+        cp -a "$REPO_DIR/browsers/firefox/user.js" "$real_prof/user.js"
     done
-fi
+done
 if command -v microsoft-edge-beta >/dev/null 2>&1; then
     cp -a "$REPO_DIR/browsers/edge/microsoft-edge-beta.desktop" "$HOME/.local/share/applications/microsoft-edge-beta.desktop"
 fi
@@ -161,8 +166,8 @@ if $INSTALL_DEPS; then
     if command -v dnf5 >/dev/null 2>&1; then
         pkexec bash -c '
             dnf5 copr enable -y scujas/plasma-applet-appgrid || true
-            dnf5 install -y kvantum cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna plasma-applet-appgrid || \
-            dnf5 install -y kvantum cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna
+            dnf5 install -y kvantum breeze-gtk cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna plasma-applet-appgrid || \
+            dnf5 install -y kvantum breeze-gtk cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna
         '
     fi
     if [[ ! -d "$HOME/.local/share/icons/Fluent-orange-dark" ]]; then
@@ -185,7 +190,12 @@ if $INSTALL_DEPS; then
         rm -rf /tmp/FancyTasksNG-tr
     fi
     if command -v flatpak >/dev/null 2>&1; then
-        flatpak install -y --noninteractive flathub org.kde.KStyle.Kvantum//6.10 org.gtk.Gtk3theme.Breeze 2>/dev/null || true
+        KDE_BRANCHES="$(flatpak list --runtime --columns=application,branch 2>/dev/null | awk '$1 == "org.kde.Platform" {print $2}' | sort -u || true)"
+        [[ -n "$KDE_BRANCHES" ]] || KDE_BRANCHES="6.10"
+        for br in $KDE_BRANCHES; do
+            flatpak install -y --noninteractive flathub "org.kde.KStyle.Kvantum//${br}" 2>/dev/null || true
+        done
+        flatpak install -y --noninteractive flathub org.gtk.Gtk3theme.Breeze 2>/dev/null || true
         flatpak override --user \
             --filesystem=xdg-config/Kvantum:ro \
             --filesystem=xdg-config/gtk-3.0:ro \
@@ -213,6 +223,8 @@ if $INSTALL_PANEL; then
     SCRIPT_CONTENT="$(sed "s|__HOME__|$HOME|g" "$REPO_DIR/configs/panel-duzeni-kur.js")"
     if command -v qdbus6 >/dev/null 2>&1; then
         qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$SCRIPT_CONTENT" || true
+    elif command -v qdbus-qt6 >/dev/null 2>&1; then
+        qdbus-qt6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$SCRIPT_CONTENT" || true
     elif command -v qdbus >/dev/null 2>&1; then
         qdbus org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$SCRIPT_CONTENT" || true
     fi

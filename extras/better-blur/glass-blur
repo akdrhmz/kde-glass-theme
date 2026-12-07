@@ -68,7 +68,8 @@ plugin_installed() {
 reconfigure_kwin() {
     local target="${1:-better_blur_dx}"
     busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1 || \
-    qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+    qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || \
+    qdbus-qt6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
     if [[ "$target" == "better_blur_dx" ]]; then
         busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects unloadEffect s blur >/dev/null 2>&1 || true
         busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects loadEffect s better_blur_dx >/dev/null 2>&1 || true
@@ -185,27 +186,39 @@ PY
 apply_firefox_css() {
     local css_src="$ASSET_DIR/firefox-glass-userChrome.css"
     [[ -f "$css_src" ]] || return 0
-    if [[ -d "$HOME/.mozilla/firefox" ]]; then
-        for prof in "$HOME/.mozilla/firefox"/*.default-release; do
+    declare -A seen_profs=()
+    for ff_base in "$HOME/.mozilla/firefox" "$HOME/.config/mozilla/firefox" "$HOME/.var/app/org.mozilla.firefox/.mozilla/firefox"; do
+        [[ -d "$ff_base" ]] || continue
+        for prof in "$ff_base"/*.default-release "$ff_base"/*.default; do
             [[ -d "$prof" ]] || continue
-            mkdir -p "$prof/chrome"
-            if [[ -f "$prof/chrome/userChrome.css" && ! -f "$prof/chrome/userChrome.css.pre-blur.bak" ]]; then
-                cp -a "$prof/chrome/userChrome.css" "$prof/chrome/userChrome.css.pre-blur.bak"
+            local real_prof
+            real_prof="$(realpath "$prof" 2>/dev/null || echo "$prof")"
+            [[ -n "${seen_profs[$real_prof]:-}" ]] && continue
+            seen_profs["$real_prof"]=1
+            mkdir -p "$real_prof/chrome"
+            if [[ -f "$real_prof/chrome/userChrome.css" && ! -f "$real_prof/chrome/userChrome.css.pre-blur.bak" ]]; then
+                cp -a "$real_prof/chrome/userChrome.css" "$real_prof/chrome/userChrome.css.pre-blur.bak"
             fi
-            cp -a "$css_src" "$prof/chrome/userChrome.css"
+            cp -a "$css_src" "$real_prof/chrome/userChrome.css"
         done
-    fi
+    done
 }
 
 restore_firefox_css() {
-    if [[ -d "$HOME/.mozilla/firefox" ]]; then
-        for prof in "$HOME/.mozilla/firefox"/*.default-release; do
+    declare -A seen_profs=()
+    for ff_base in "$HOME/.mozilla/firefox" "$HOME/.config/mozilla/firefox" "$HOME/.var/app/org.mozilla.firefox/.mozilla/firefox"; do
+        [[ -d "$ff_base" ]] || continue
+        for prof in "$ff_base"/*.default-release "$ff_base"/*.default; do
             [[ -d "$prof" ]] || continue
-            if [[ -f "$prof/chrome/userChrome.css.pre-blur.bak" ]]; then
-                mv -f "$prof/chrome/userChrome.css.pre-blur.bak" "$prof/chrome/userChrome.css"
+            local real_prof
+            real_prof="$(realpath "$prof" 2>/dev/null || echo "$prof")"
+            [[ -n "${seen_profs[$real_prof]:-}" ]] && continue
+            seen_profs["$real_prof"]=1
+            if [[ -f "$real_prof/chrome/userChrome.css.pre-blur.bak" ]]; then
+                mv -f "$real_prof/chrome/userChrome.css.pre-blur.bak" "$real_prof/chrome/userChrome.css"
             fi
         done
-    fi
+    done
 }
 
 install_from_copr() {

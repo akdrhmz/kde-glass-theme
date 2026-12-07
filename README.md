@@ -17,7 +17,8 @@ cd kde-glass-theme
 *(Better Blur DX olmadan sadece ana tema + panel + giriş ekranı kurmak istersen `--blur` olmadan `./kur.sh --hepsi` çalıştırabilirsin.)*
 
 > **Notlar:**
-> - Kurulum sırasında sistem paketleri (`kvantum`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `haruna`, `jetbrains-mono-fonts-all`, `plasma-applet-appgrid`), giriş ekranı (`plasmalogin`) ve Better Blur DX için birkaç kez yetkilendirme şifresi sorar.
+> - Kurulum sırasında sistem paketleri (`kvantum`, `breeze-gtk`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `haruna`, `jetbrains-mono-fonts-all`, `plasma-applet-appgrid`), giriş ekranı (`plasmalogin`) ve Better Blur DX için birkaç kez yetkilendirme şifresi sorar.
+> - `--login` adımı KDE'nin yeni `plasmalogin` yöneticisini (Fedora 44+ / Plasma 6.6+) hedefler; `SDDM` kullanan sistemlerde `--login` atlanabilir.
 > - Kurulum bittikten sonra **AppGrid Launcher**, **Kvantum** ve **Better Blur DX** tüm uygulamalarda tam otursun diye bir kez oturumu kapatıp açman önerilir.
 > - Başlangıç temasını farklı seçmek istersen: `./kur.sh --hepsi --blur --mod alacakaranlik` (veya `acik` / `koyu`).
 
@@ -26,7 +27,7 @@ cd kde-glass-theme
 | Komut | Ne Yapar? |
 | :--- | :--- |
 | `./kur.sh` | Yalnızca temalar, plasmoidler, kapatma/açılış (logout/splash) ekranları, fontlar, duvar kağıdı, tarayıcı uyumu ve KWin kurallarını kurar (`sudo` gerekmez) |
-| `./kur.sh --deps` | RPM paketleri (`kvantum`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `jetbrains-mono-fonts-all`, `haruna`), **AppGrid Launcher** (`scujas/plasma-applet-appgrid` COPR), **Fluent Orange** simgeler, **Bibata Modern** imleçler, Flatpak tema uzantıları ve Türkçe **Fancy Tasks NG** kurar |
+| `./kur.sh --deps` | RPM paketleri (`kvantum`, `breeze-gtk`, `cava`, `gettext`, `qt6-qtwebsockets-devel`, `jetbrains-mono-fonts-all`, `haruna`), **AppGrid Launcher** (`scujas/plasma-applet-appgrid` COPR), **Fluent Orange** simgeler, **Bibata Modern** imleçler, Flatpak tema uzantıları ve Türkçe **Fancy Tasks NG** kurar |
 | `./kur.sh --panel` | Mevcut alt panelin yerine yüzen cam alt paneli (`AppGrid` + `Kurve Görselleştirici` + `Fancy Tasks NG` + `Ev Klasörü` + `Sistem Tepsisi` + `Saat`) ve sağ üst **Anurati Türkçe Saat** düzenini otomatik uygular |
 | `./kur.sh --login` | `Plasma Login` giriş ekranı duvar kağıdını, Glass temasını, Kvantum dosyalarını ve Fluent simge bağlarını eşitler |
 | `./kur.sh --blur` | **Better Blur DX** + Sistem Ayarları (`kcmshell6` dahil) / Keşfet / Sistem Gözlemcisi / Bilgi Merkezi / Elisa / KCalc / Firefox / Edge buzlu camı ve otomatik KWin güncelleme izleyicisini (`glass-blur`) kurar |
@@ -58,7 +59,7 @@ cd kde-glass-theme
   - Panelin solunda sıcak şeftali-pastel yuvarlatılmış çubuklarla canlı ses dalgası (`cava` + `qt6-qtwebsockets-devel`).
   - Tıklayınca Edge, Firefox, Spotify, Haruna vb. tüm MPRIS oynatıcıların kapak, başlık, süre ve kontrollerini gösteren buzlu cam medya kartı.
   - İsteğe bağlı ücretsiz `lrclib.net` senkronize şarkı sözleri (100 ms akıcı kaydırma, `-0.5s / +0.5s` ince senkron, satıra tıklayıp sarma) ve **KWin Wayland Üstte Tut** destekli **buzlu cam ayrı masaüstü penceresi**.
-- **Sağ Üst Anurati Türkçe Saat (`org.kde.plasma.bettermodernclock`):** `Anurati` fontuyla şeftali tonlarında gün ve tarih (`CUMARTESİ / 05 ARALIK 2026`).
+- **Sağ Üst Anurati Türkçe Saat (`org.kde.plasma.bettermodernclock`):** `Anurati` + `Poppins` fontlarıyla şeftali tonlarında gün ve tarih (`CUMARTESİ / 05 ARALIK 2026`), ekran çözünürlüğüne ve ölçeğine göre sağ üste dinamik yerleşir.
 
 ### 4. Tarayıcı, Giriş/Çıkış/Açılış Ekranı & Flatpak Uyumu
 - **Glass Giriş (`Plasma Login`), Kilit, Açılış (`Splash`) ve Kapatma (`Logout`) Ekranları:** Aynı duvar kağıdı, buzlu cam kartlar ve eksiksiz Fluent Orange sistem simgeleri. Duvar kağıdını değiştirdiğinde giriş + kilit + splash ekranlarını tek komutla eşitlemek için:
@@ -127,7 +128,7 @@ tema-degistir toggle
 ## Başka Bir Dağıtımda (Arch / Ubuntu / openSUSE) Kurulum
 
 `./kur.sh --panel` tüm tema, plasmoid ve panel ayarlarını dağıtım bağımsız kurar. Yalnızca şu bağımlılıkları kendi paket yöneticinden kurman yeterlidir:
-- `kvantum`, `cava`, `gettext`, `qt6-websockets` (QML modülü dahil), `python-websockets`, `jetbrains-mono` fontu
+- `kvantum`, `breeze-gtk`, `cava`, `gettext`, `qt6-websockets` (QML modülü dahil), `python-websockets`, `jetbrains-mono` fontu (`Anurati` ve `Poppins` fontları pakete dahildir)
 - **AppGrid Launcher:** [`xarbit/plasma6-applet-appgrid`](https://github.com/xarbit/plasma6-applet-appgrid)
 - **Fluent Orange Simgeler:** [`vinceliuice/Fluent-icon-theme`](https://github.com/vinceliuice/Fluent-icon-theme) (`./install.sh orange`)
 - **Bibata İmleçler:** [`ful1e5/Bibata_Cursor`](https://github.com/ful1e5/Bibata_Cursor/releases) (`Bibata-Modern-Classic` ve `Bibata-Modern-Ice`)

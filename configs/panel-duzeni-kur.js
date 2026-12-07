@@ -23,7 +23,12 @@ for (var i = 0; i < allDesktops.length; i++) {
             }
         }
         if (!hasClock) {
-            var clock = d.addWidget("org.kde.plasma.bettermodernclock", 1120, 28, 560, 145);
+            var geom = (typeof screenGeometry === "function") ? screenGeometry(d.screen) : null;
+            var screenW = (geom && geom.width > 0) ? geom.width : 1920;
+            var clockW = Math.min(560, Math.max(360, screenW - 40));
+            var rightMargin = Math.round(screenW * 0.125);
+            var clockX = Math.max(20, screenW - clockW - rightMargin);
+            var clock = d.addWidget("org.kde.plasma.bettermodernclock", clockX, 28, clockW, 145);
             if (clock) {
                 clock.currentConfigGroup = ["Appearance"];
                 clock.writeConfig("fontFamilyDay", "Anurati");
