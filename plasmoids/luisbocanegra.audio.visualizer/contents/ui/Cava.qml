@@ -105,7 +105,7 @@ waves=${root.waves}
     }
     onCavaConfigChanged: {
         if (barCount > 0 && cavaConfig != "") {
-            process.command = `bash -c 'exec cava -p /dev/stdin <<-EOF
+            process.command = `bash -c 'exec env PULSE_PROP_application.id=org.kde.plasma-pa PULSE_PROP_stream.monitor=true PULSE_PROP_node.virtual=true PIPEWIRE_PROPS=\\{node.virtual=true,stream.monitor=true\\} cava -p /dev/stdin <<-EOF
 ${cavaConfig}
 EOF'
 `;

@@ -135,6 +135,7 @@ if [[ -d "$REPO_DIR/extras/pipewire" ]]; then
     mkdir -p "$HOME/.config/pipewire/client.conf.d" "$HOME/.config/pipewire/pipewire-pulse.conf.d"
     cp -a "$REPO_DIR/extras/pipewire/client-51-cava-virtual.conf" "$HOME/.config/pipewire/client.conf.d/51-cava-virtual.conf"
     cp -a "$REPO_DIR/extras/pipewire/pulse-51-cava-virtual.conf" "$HOME/.config/pipewire/pipewire-pulse.conf.d/51-cava-virtual.conf"
+    systemctl --user try-restart pipewire-pulse.service >/dev/null 2>&1 || true
 fi
 if [[ -d "$REPO_DIR/extras/login-sync" ]]; then
     mkdir -p "$HOME/.local/share/glass-theme/login-sync"
