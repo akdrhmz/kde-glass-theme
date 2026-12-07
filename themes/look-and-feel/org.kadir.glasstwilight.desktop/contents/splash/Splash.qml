@@ -97,9 +97,10 @@ Rectangle {
                 Rectangle {
                     anchors.fill: parent
                     radius: width / 2
-                    color: Qt.rgba(229 / 255, 150 / 255, 106 / 255, 0.14)
+                    readonly property color ac: Kirigami.Theme.highlightColor
+                    color: Qt.rgba(ac.r, ac.g, ac.b, 0.14)
                     border.width: 1.5
-                    border.color: Qt.rgba(229 / 255, 150 / 255, 106 / 255, 0.55)
+                    border.color: Qt.rgba(ac.r, ac.g, ac.b, 0.55)
                 }
 
                 Canvas {
@@ -110,7 +111,7 @@ Rectangle {
                         ctx.reset();
                         ctx.lineWidth = 2.5;
                         ctx.lineCap = "round";
-                        ctx.strokeStyle = "#e5966a";
+                        ctx.strokeStyle = Kirigami.Theme.highlightColor.toString();
                         ctx.beginPath();
                         ctx.arc(width / 2, height / 2, width / 2 - 3, -Math.PI / 2, Math.PI * 0.15);
                         ctx.stroke();
@@ -162,7 +163,7 @@ Rectangle {
                     height: parent.height
                     radius: 2
                     width: parent.width * Math.max(0.12, Math.min(1.0, root.stage / 6.0))
-                    color: "#e5966a"
+                    color: Kirigami.Theme.highlightColor
                     Behavior on width {
                         NumberAnimation {
                             duration: 280

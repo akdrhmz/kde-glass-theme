@@ -699,9 +699,13 @@ class GlassCenterWindow(QMainWindow):
         self.auto_lock_wall_cb.toggled.connect(self.save_wallpaper_sync_prefs)
         al.addWidget(self.auto_lock_wall_cb)
 
-        self.icon_accent_cb = QCheckBox("Klasör simgelerini vurgu rengiyle eşitle (Fluent Glass)")
+        self.icon_accent_cb = QCheckBox("Klasör ve Dolphin simgelerini vurgu rengiyle eşitle (Fluent Glass)")
         self.icon_accent_cb.toggled.connect(self.toggle_icon_accent)
         al.addWidget(self.icon_accent_cb)
+
+        self.kurve_accent_cb = QCheckBox("Kurve ses görselleştirici çubuklarını vurgu rengiyle eşitle")
+        self.kurve_accent_cb.toggled.connect(self.toggle_kurve_accent)
+        al.addWidget(self.kurve_accent_cb)
         al.addStretch()
         extras_row.addWidget(acc_card, 1)
 
@@ -1252,6 +1256,12 @@ class GlassCenterWindow(QMainWindow):
         self.upd_timer_cb.toggled.connect(self.toggle_update_timer)
         gl.addWidget(self.upd_timer_cb)
 
+        self.confirm_logout_cb = QCheckBox(
+            "Kapat / Yeniden Başlat işlemlerinde Glass onay ekranını göster (confirmLogout)"
+        )
+        self.confirm_logout_cb.toggled.connect(self.toggle_confirm_logout)
+        gl.addWidget(self.confirm_logout_cb)
+
         grow = QHBoxLayout()
         grow.setSpacing(8)
         btn_chk = QPushButton("Güncellemeleri Şimdi Denetle")
@@ -1263,6 +1273,10 @@ class GlassCenterWindow(QMainWindow):
         self.btn_pull_update.setIcon(QIcon.fromTheme("system-software-update"))
         self.btn_pull_update.clicked.connect(self.update_theme_from_github)
 
+        btn_preview_logout = QPushButton("Onay Ekranını Önizle")
+        btn_preview_logout.setIcon(QIcon.fromTheme("view-preview"))
+        btn_preview_logout.clicked.connect(self.preview_logout_screen)
+
         btn_logout = QPushButton("Oturumu Kapat")
         btn_logout.setIcon(QIcon.fromTheme("system-log-out"))
         btn_logout.clicked.connect(self.confirm_logout)
@@ -1270,6 +1284,7 @@ class GlassCenterWindow(QMainWindow):
         grow.addWidget(btn_chk)
         grow.addWidget(self.btn_pull_update)
         grow.addStretch()
+        grow.addWidget(btn_preview_logout)
         grow.addWidget(btn_logout)
         gl.addLayout(grow)
         lay.addWidget(g_card)
@@ -1704,6 +1719,16 @@ class GlassCenterWindow(QMainWindow):
             except Exception:
                 pass
         self._set_checkbox_silent(self.icon_accent_cb, ic_en)
+        kv_en = False
+        kv_file = THEME_STATE_DIR / "kurve-accent.json"
+        if kv_file.is_file():
+            try:
+                kv_en = bool(json.loads(kv_file.read_text(encoding="utf-8")).get("follow_accent", False))
+            except Exception:
+                pass
+        self._set_checkbox_silent(self.kurve_accent_cb, kv_en)
+        cl_val = kread("ksmserverrc", "General", "confirmLogout", "true").lower()
+        self._set_checkbox_silent(self.confirm_logout_cb, cl_val != "false")
         self._set_checkbox_silent(self.tray_auto_cb, TRAY_AUTOSTART_FILE.is_file())
 
     def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
@@ -1883,6 +1908,29 @@ class GlassCenterWindow(QMainWindow):
             self.run_cmd([find_tool("glass-simge-renk"), "--ac"], "Dinamik klasör simgeleri (Fluent Glass) oluşturuluyor...")
         else:
             self.run_cmd([find_tool("glass-simge-renk"), "--kapat"], "Klasik Fluent Orange simgelerine dönülüyor...")
+
+    def toggle_kurve_accent(self, enabled: bool):
+        if enabled:
+            self.run_cmd([find_tool("glass-simge-renk"), "--kurve-accent"], "Kurve görselleştirici vurgu rengine eşitleniyor...")
+        else:
+            self.run_cmd([find_tool("glass-simge-renk"), "--kurve-pastel"], "Kurve görselleştirici pastel gökkuşağı moduna alınıyor...")
+
+    def toggle_confirm_logout(self, enabled: bool):
+        kwrite("ksmserverrc", "General", "confirmLogout", "true" if enabled else "false")
+        state = "açık" if enabled else "kapalı"
+        self.status_lbl.setText(f"Kapat / Yeniden Başlat onay ekranı: {state}.")
+
+    def preview_logout_screen(self):
+        greeter = None
+        for cand in ("/usr/libexec/ksmserver-logout-greeter", "/usr/lib/ksmserver-logout-greeter", shutil.which("ksmserver-logout-greeter") or ""):
+            if cand and os.path.isfile(cand):
+                greeter = cand
+                break
+        if not greeter:
+            QMessageBox.warning(self, "Bulunamadı", "ksmserver-logout-greeter sistemde bulunamadı.")
+            return
+        QProcess.startDetached(greeter, ["--windowed"])
+        self.status_lbl.setText("Glass onay ekranı önizlemesi açıldı (Esc ile kapatabilirsin).")
 
     def extract_wallpaper_accent(self):
         path, kind = detect_wallpaper_info()

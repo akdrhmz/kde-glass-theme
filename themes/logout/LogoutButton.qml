@@ -16,7 +16,7 @@ import "timer.js" as AutoTriggerTimer
 PlasmaComponents3.AbstractButton {
     id: root
 
-    property color accentTint: "#e5966a"
+    property color accentTint: Kirigami.Theme.highlightColor
     property bool destructive: false
     readonly property bool isHighlighted: root.hovered || root.activeFocus
 

@@ -206,7 +206,7 @@ Item {
                         width: controls.hostRoot && controls.hostRoot.timeout > 0
                             ? parent.width * Math.max(0, Math.min(1, controls.hostRoot.remainingTime / controls.hostRoot.timeout))
                             : 0
-                        color: "#e5966a"
+                        color: Kirigami.Theme.highlightColor
                         Behavior on width {
                             NumberAnimation { duration: 950; easing.type: Easing.Linear }
                         }
@@ -223,7 +223,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 font.italic: true
-                color: "#f2c29b"
+                color: Qt.lighter(Kirigami.Theme.highlightColor, 1.35)
                 text: i18ndp("plasma_shell_org.kde.plasma.desktop",
                              "One other user is currently logged in. If the computer is shut down or restarted, that user may lose work.",
                              "%1 other users are currently logged in. If the computer is shut down or restarted, those users may lose work.",
@@ -240,7 +240,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 font.italic: true
-                color: "#f2c29b"
+                color: Qt.lighter(Kirigami.Theme.highlightColor, 1.35)
                 text: isUefi
                     ? i18nd("plasma_shell_org.kde.plasma.desktop", "When restarted, the computer will enter UEFI firmware settings.")
                     : i18nd("plasma_shell_org.kde.plasma.desktop", "When restarted, the computer will enter the firmware setup screen.")
@@ -256,7 +256,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 font.italic: true
-                color: "#f2c29b"
+                color: Qt.lighter(Kirigami.Theme.highlightColor, 1.35)
                 text: i18nd("plasma_shell_org.kde.plasma.desktop", "When restarted, the computer will enter the boot loader menu.")
                 textFormat: Text.PlainText
                 visible: rebootToBootLoaderMenu
@@ -270,7 +270,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 font.italic: true
-                color: "#f2c29b"
+                color: Qt.lighter(Kirigami.Theme.highlightColor, 1.35)
                 text: i18ndc("plasma_shell_org.kde.plasma.desktop", "%1 is a boot loader entry", "When restarted, the computer will switch to %1.", rebootToBootLoaderEntry)
                 textFormat: Text.PlainText
                 visible: rebootToBootLoaderEntry != ""

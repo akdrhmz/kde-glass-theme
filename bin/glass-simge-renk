@@ -20,6 +20,7 @@ STATE_DIR = HOME / ".local/state/glass-theme"
 KV_BASE_DIR = HOME / ".local/share/glass-theme/kvantum-base"
 ACCENT_FILE = STATE_DIR / "accent.json"
 ICON_ACCENT_FILE = STATE_DIR / "icon-accent.json"
+KURVE_ACCENT_FILE = STATE_DIR / "kurve-accent.json"
 
 INDEX_TEMPLATE = """[Icon Theme]
 Name={display_name}
@@ -568,6 +569,112 @@ def recolor_kvantum(dark_hex: str, light_hex: str):
                 (tdir / ext).write_text(txt, encoding="utf-8")
 
 
+def recolor_firefox_chrome(dark_hex: str, light_hex: str):
+    """Updates --glass-accent in all installed Firefox Glass userChrome.css profiles."""
+    bases = (
+        HOME / ".mozilla/firefox",
+        HOME / ".config/mozilla/firefox",
+        HOME / ".var/app/org.mozilla.firefox/.mozilla/firefox",
+    )
+    seen = set()
+    for base in bases:
+        if not base.is_dir():
+            continue
+        for css in base.glob("*/chrome/userChrome.css"):
+            try:
+                real = css.resolve()
+            except Exception:
+                real = css
+            if real in seen or not css.is_file():
+                continue
+            seen.add(real)
+            txt = css.read_text(encoding="utf-8", errors="ignore")
+            if "--glass-accent" not in txt:
+                continue
+            # First occurrence is light :root, second occurrence inside prefers-color-scheme: dark
+            idx = 0
+            def _repl(m):
+                nonlocal idx
+                idx += 1
+                col = light_hex if idx == 1 else dark_hex
+                return f"{m.group(1)}{col};"
+            new_txt = re.sub(r"(--glass-accent\s*:\s*)#[0-9a-fA-F]{3,8}\s*;", _repl, txt)
+            if new_txt != txt:
+                css.write_text(new_txt, encoding="utf-8")
+
+
+def sync_kurve_visualizer(dark_hex: str, light_hex: str, force_mode: str | None = None):
+    """Syncs Kurve audio visualizer barColors to either active accent gradient or Glass pastel rainbow."""
+    follow = False
+    if force_mode == "accent":
+        follow = True
+    elif force_mode == "pastel":
+        follow = False
+    elif KURVE_ACCENT_FILE.is_file():
+        try:
+            follow = bool(json.loads(KURVE_ACCENT_FILE.read_text(encoding="utf-8")).get("follow_accent", False))
+        except Exception:
+            follow = False
+    else:
+        return
+
+    if follow:
+        bar_list = [
+            _shade_hex(dark_hex, 1.38),
+            _shade_hex(dark_hex, 1.20),
+            dark_hex,
+            _shade_hex(dark_hex, 0.86),
+            _shade_hex(light_hex, 0.92),
+        ]
+        custom_col = dark_hex
+    else:
+        bar_list = ["#f6e0b5", "#f2c29b", "#e5966a", "#e0867a", "#d88ca8", "#b89cd8", "#a4c4e4"]
+        custom_col = "#e5966a"
+
+    bar_cfg = json.dumps({
+        "enabled": True,
+        "lightness": 0.65,
+        "saturation": 0.65,
+        "alpha": 0.90,
+        "systemColor": "highlightColor",
+        "systemColorSet": "Window",
+        "custom": custom_col,
+        "list": bar_list,
+        "reverseList": False,
+        "followColor": 0,
+        "saturationEnabled": False,
+        "lightnessEnabled": False,
+        "sourceType": 2,
+        "smoothGradient": True,
+        "colorsOrientation": 0,
+        "image": {"source": "", "fillMode": 2},
+        "hueStart": 0,
+        "hueEnd": 360,
+    }, separators=(",", ":"))
+
+    js_script = (
+        "var ps = panels();"
+        "for (var i = 0; i < ps.length; i++) {"
+        "  var ws = ps[i].widgets();"
+        "  for (var j = 0; j < ws.length; j++) {"
+        "    if (ws[j].type === 'luisbocanegra.audio.visualizer') {"
+        "      ws[j].currentConfigGroup = ['General'];"
+        f"      ws[j].writeConfig('barColors', {json.dumps(bar_cfg)});"
+        "    }"
+        "  }"
+        "}"
+    )
+    for q in ("qdbus6", "qdbus-qt6", "qdbus"):
+        if shutil.which(q):
+            subprocess.run(
+                [q, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", js_script],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            break
+
+
 def main():
     args = sys.argv[1:]
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -578,12 +685,25 @@ def main():
         return
 
     dk, lt = read_accents()
+    if "--kurve-accent" in args:
+        KURVE_ACCENT_FILE.write_text(json.dumps({"follow_accent": True}, indent=2), encoding="utf-8")
+        sync_kurve_visualizer(dk, lt, force_mode="accent")
+        print(f"Kurve görselleştirici vurgu rengine eşitlendi: {dk}")
+        return
+    if "--kurve-pastel" in args:
+        KURVE_ACCENT_FILE.write_text(json.dumps({"follow_accent": False}, indent=2), encoding="utf-8")
+        sync_kurve_visualizer(dk, lt, force_mode="pastel")
+        print("Kurve görselleştirici pastel gökkuşağı moduna alındı.")
+        return
+
     if "--kvantum-only" in args:
         idx = args.index("--kvantum-only")
         if idx + 2 < len(args):
             dk, lt = args[idx + 1], args[idx + 2]
         recolor_kvantum(dk, lt)
-        print(f"Kvantum vurgu rengi güncellendi: Dark={dk}, Light={lt}")
+        recolor_firefox_chrome(dk, lt)
+        sync_kurve_visualizer(dk, lt)
+        print(f"Kvantum, Firefox ve Kurve vurgu rengi güncellendi: Dark={dk}, Light={lt}")
         return
 
     if "--renk" in args:
@@ -592,6 +712,8 @@ def main():
             dk, lt = args[idx + 1], args[idx + 2]
 
     recolor_kvantum(dk, lt)
+    recolor_firefox_chrome(dk, lt)
+    sync_kurve_visualizer(dk, lt)
 
     src = find_source_places()
     if not src:
