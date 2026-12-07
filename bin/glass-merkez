@@ -606,106 +606,118 @@ class GlassCenterWindow(QMainWindow):
         stl.addLayout(act_row)
         lay.addWidget(st_card)
 
-        # Intensity & GTK blur controls
+        # Intensity & GTK blur controls (Presets + 3 aligned groups + per-row defaults & reset)
         tune_card = QFrame()
         tune_card.setObjectName("GlassCard")
         tl = QVBoxLayout(tune_card)
         tl.setContentsMargins(16, 14, 16, 14)
-        tl.setSpacing(12)
+        tl.setSpacing(11)
 
-        tt = QLabel("Cam Yoğunluğu & GTK Buzlu Cam Ayarları")
+        tt_row = QHBoxLayout()
+        tt = QLabel("Cam Yoğunluğu & Buzlu Cam Ayarları")
         tt.setObjectName("SectionTitle")
-        tl.addWidget(tt)
+        tt_row.addWidget(tt)
+        tt_row.addStretch()
 
-        # BlurStrength slider
-        s1_row = QHBoxLayout()
-        s1_row.addWidget(QLabel("Bulanıklık Gücü (BlurStrength):"))
-        self.blur_str_val = QLabel("13")
-        self.blur_str_val.setObjectName("CardTitle")
-        self.blur_slider = QSlider(Qt.Orientation.Horizontal)
-        self.blur_slider.setRange(1, 15)
-        self.blur_slider.setValue(13)
-        self.blur_slider.valueChanged.connect(lambda v: self.blur_str_val.setText(str(v)))
-        s1_row.addWidget(self.blur_slider, 1)
-        s1_row.addWidget(self.blur_str_val)
-        tl.addLayout(s1_row)
+        preset_lbl = QLabel("Hazır Profil:")
+        preset_lbl.setObjectName("MutedText")
+        tt_row.addWidget(preset_lbl)
 
-        # NoiseStrength slider
-        s2_row = QHBoxLayout()
-        s2_row.addWidget(QLabel("Buzlu Kumlanma (NoiseStrength):"))
-        self.noise_str_val = QLabel("3")
-        self.noise_str_val.setObjectName("CardTitle")
-        self.noise_slider = QSlider(Qt.Orientation.Horizontal)
-        self.noise_slider.setRange(0, 14)
-        self.noise_slider.setValue(3)
-        self.noise_slider.valueChanged.connect(lambda v: self.noise_str_val.setText(str(v)))
-        s2_row.addWidget(self.noise_slider, 1)
-        s2_row.addWidget(self.noise_str_val)
-        tl.addLayout(s2_row)
+        for p_id, p_label in (
+            ("hafif", "Hafif Cam"),
+            ("dengeli", "Dengeli"),
+            ("yogun", "Yoğun Cam"),
+        ):
+            pbtn = QPushButton(p_label)
+            pbtn.setObjectName("PresetButton")
+            pbtn.clicked.connect(lambda _c, pid=p_id: self.apply_glass_preset(pid))
+            tt_row.addWidget(pbtn)
+        tl.addLayout(tt_row)
 
-        # System apps active opacity slider
-        s3_row = QHBoxLayout()
-        s3_row.addWidget(QLabel("Sistem Uygulamaları Opaklığı (Aktif):"))
-        self.sys_opa_act_val = QLabel("%80")
-        self.sys_opa_act_val.setObjectName("CardTitle")
-        self.sys_opa_act_slider = QSlider(Qt.Orientation.Horizontal)
-        self.sys_opa_act_slider.setRange(65, 98)
-        self.sys_opa_act_slider.setValue(80)
-        self.sys_opa_act_slider.valueChanged.connect(lambda v: self.sys_opa_act_val.setText(f"%{v}"))
-        s3_row.addWidget(self.sys_opa_act_slider, 1)
-        s3_row.addWidget(self.sys_opa_act_val)
-        tl.addLayout(s3_row)
+        self._slider_rows = {}
 
-        # System apps inactive opacity slider
-        s4_row = QHBoxLayout()
-        s4_row.addWidget(QLabel("Sistem Uygulamaları Opaklığı (Pasif):"))
-        self.sys_opa_inact_val = QLabel("%74")
-        self.sys_opa_inact_val.setObjectName("CardTitle")
-        self.sys_opa_inact_slider = QSlider(Qt.Orientation.Horizontal)
-        self.sys_opa_inact_slider.setRange(60, 96)
-        self.sys_opa_inact_slider.setValue(74)
-        self.sys_opa_inact_slider.valueChanged.connect(lambda v: self.sys_opa_inact_val.setText(f"%{v}"))
-        s4_row.addWidget(self.sys_opa_inact_slider, 1)
-        s4_row.addWidget(self.sys_opa_inact_val)
-        tl.addLayout(s4_row)
+        def add_group_header(text: str, add_sep: bool = True):
+            if add_sep:
+                sep = QFrame()
+                sep.setFrameShape(QFrame.Shape.HLine)
+                sep.setObjectName("SubDivider")
+                tl.addWidget(sep)
+            gl = QLabel(text)
+            gl.setObjectName("GroupSubTitle")
+            tl.addWidget(gl)
 
-        # Browser opacity sliders (Firefox & Edge)
-        s5_row = QHBoxLayout()
-        s5_row.addWidget(QLabel("Tarayıcılar Opaklığı (Firefox/Edge — Aktif):"))
-        self.brw_opa_act_val = QLabel("%94")
-        self.brw_opa_act_val.setObjectName("CardTitle")
-        self.brw_opa_act_slider = QSlider(Qt.Orientation.Horizontal)
-        self.brw_opa_act_slider.setRange(75, 100)
-        self.brw_opa_act_slider.setValue(94)
-        self.brw_opa_act_slider.valueChanged.connect(lambda v: self.brw_opa_act_val.setText(f"%{v}"))
-        s5_row.addWidget(self.brw_opa_act_slider, 1)
-        s5_row.addWidget(self.brw_opa_act_val)
-        tl.addLayout(s5_row)
+        def create_aligned_grid():
+            g = QGridLayout()
+            g.setHorizontalSpacing(10)
+            g.setVerticalSpacing(7)
+            g.setColumnStretch(1, 1)
+            tl.addLayout(g)
+            return g
 
-        s6_row = QHBoxLayout()
-        s6_row.addWidget(QLabel("Tarayıcılar Opaklığı (Firefox/Edge — Pasif):"))
-        self.brw_opa_inact_val = QLabel("%88")
-        self.brw_opa_inact_val.setObjectName("CardTitle")
-        self.brw_opa_inact_slider = QSlider(Qt.Orientation.Horizontal)
-        self.brw_opa_inact_slider.setRange(70, 100)
-        self.brw_opa_inact_slider.setValue(88)
-        self.brw_opa_inact_slider.valueChanged.connect(lambda v: self.brw_opa_inact_val.setText(f"%{v}"))
-        s6_row.addWidget(self.brw_opa_inact_slider, 1)
-        s6_row.addWidget(self.brw_opa_inact_val)
-        tl.addLayout(s6_row)
+        def add_slider(grid, row, key, label, lo, hi, default_val, is_pct=False):
+            lbl = QLabel(label)
+            lbl.setFixedWidth(210)
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(lo, hi)
+            slider.setValue(default_val)
 
-        # Kvantum (Dolphin, Kate, Ark, etc.) opacity slider
-        s7_row = QHBoxLayout()
-        s7_row.addWidget(QLabel("Kvantum Uygulamaları (Dolphin/Kate vb. — yeni pencere):"))
-        self.kv_opa_val = QLabel("%68")
-        self.kv_opa_val.setObjectName("CardTitle")
-        self.kv_opa_slider = QSlider(Qt.Orientation.Horizontal)
-        self.kv_opa_slider.setRange(50, 95)
-        self.kv_opa_slider.setValue(68)
-        self.kv_opa_slider.valueChanged.connect(lambda v: self.kv_opa_val.setText(f"%{v}"))
-        s7_row.addWidget(self.kv_opa_slider, 1)
-        s7_row.addWidget(self.kv_opa_val)
-        tl.addLayout(s7_row)
+            val_lbl = QLabel(f"%{default_val}" if is_pct else str(default_val))
+            val_lbl.setObjectName("CardTitle")
+            val_lbl.setFixedWidth(44)
+            val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+            def_lbl = QLabel(f"(vars. %{default_val})" if is_pct else f"(vars. {default_val})")
+            def_lbl.setObjectName("MutedText")
+            def_lbl.setFixedWidth(84)
+
+            rst_btn = QPushButton("↺")
+            rst_btn.setObjectName("MiniReset")
+            rst_btn.setFixedSize(26, 24)
+            rst_btn.setToolTip("Bu ayarı varsayılan değere döndür")
+
+            meta = {
+                "slider": slider,
+                "val_lbl": val_lbl,
+                "def_lbl": def_lbl,
+                "rst_btn": rst_btn,
+                "default": default_val,
+                "is_pct": is_pct,
+            }
+            self._slider_rows[key] = meta
+
+            def on_change(v, m=meta):
+                m["val_lbl"].setText(f"%{v}" if m["is_pct"] else str(v))
+                m["rst_btn"].setEnabled(v != m["default"])
+
+            slider.valueChanged.connect(on_change)
+            rst_btn.clicked.connect(lambda _c, m=meta: m["slider"].setValue(m["default"]))
+            rst_btn.setEnabled(False)
+
+            grid.addWidget(lbl, row, 0)
+            grid.addWidget(slider, row, 1)
+            grid.addWidget(val_lbl, row, 2)
+            grid.addWidget(def_lbl, row, 3)
+            grid.addWidget(rst_btn, row, 4)
+            return slider
+
+        # Group 1: Global blur
+        add_group_header("Genel Bulanıklık (Tüm Masaüstü)", add_sep=False)
+        g1 = create_aligned_grid()
+        self.blur_slider = add_slider(g1, 0, "blur", "Bulanıklık Gücü", 1, 15, 15, is_pct=False)
+        self.noise_slider = add_slider(g1, 1, "noise", "Buzlu Kumlanma", 0, 14, 3, is_pct=False)
+
+        # Group 2: KWin Window Opacity Rules
+        add_group_header("Pencere Opaklığı (Sistem & Tarayıcılar)")
+        g2 = create_aligned_grid()
+        self.sys_opa_act_slider = add_slider(g2, 0, "sys_act", "Sistem Uygulamaları — Aktif", 65, 98, 80, is_pct=True)
+        self.sys_opa_inact_slider = add_slider(g2, 1, "sys_inact", "Sistem Uygulamaları — Pasif", 60, 96, 74, is_pct=True)
+        self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Tarayıcılar (Firefox/Edge) — Aktif", 75, 100, 94, is_pct=True)
+        self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Tarayıcılar (Firefox/Edge) — Pasif", 70, 100, 88, is_pct=True)
+
+        # Group 3: Kvantum & GTK
+        add_group_header("Kvantum & GTK Uygulamaları")
+        g3 = create_aligned_grid()
+        self.kv_opa_slider = add_slider(g3, 0, "kvantum", "Kvantum (Dolphin, Kate vb.)", 50, 95, 68, is_pct=True)
 
         self.gtk_blur_cb = QCheckBox(
             "GTK3 && GTK4/Libadwaita uygulamalarında yarı saydam buzlu camı aç (yalnızca arka plan, yazılar net)"
@@ -718,7 +730,7 @@ class GlassCenterWindow(QMainWindow):
         save_btn.setIcon(QIcon.fromTheme("dialog-ok-apply"))
         save_btn.clicked.connect(self.apply_blur_tuning)
 
-        reset_btn = QPushButton("Varsayılana Sıfırla")
+        reset_btn = QPushButton("Tümünü Varsayılana Sıfırla")
         reset_btn.setIcon(QIcon.fromTheme("edit-undo"))
         reset_btn.clicked.connect(self.reset_blur_defaults)
 
@@ -998,7 +1010,38 @@ class GlassCenterWindow(QMainWindow):
             QLabel#AppTitle {{ font-size: 20px; font-weight: 700; color: {fg}; }}
             QLabel#SectionTitle {{ font-size: 14px; font-weight: 600; color: {fg}; }}
             QLabel#CardTitle {{ font-size: 13px; font-weight: 600; color: {fg}; }}
+            QLabel#GroupSubTitle {{ font-size: 12px; font-weight: 700; color: {accent}; padding-top: 2px; }}
             QLabel#MutedText {{ font-size: 12px; color: {muted}; }}
+            QFrame#SubDivider {{ color: {border}; max-height: 1px; background: {border}; border: none; }}
+            QPushButton#PresetButton {{
+                background: {input_bg};
+                border: 1px solid {border};
+                border-radius: 7px;
+                padding: 4px 10px;
+                font-size: 11.5px;
+                font-weight: 600;
+                color: {fg};
+            }}
+            QPushButton#PresetButton:hover {{
+                border: 1px solid {accent};
+                color: {accent};
+            }}
+            QPushButton#MiniReset {{
+                background: transparent;
+                border: 1px solid {border};
+                border-radius: 6px;
+                padding: 0;
+                font-size: 13px;
+                color: {fg};
+            }}
+            QPushButton#MiniReset:hover:enabled {{
+                border: 1px solid {accent};
+                color: {accent};
+            }}
+            QPushButton#MiniReset:disabled {{
+                color: {muted};
+                border: 1px solid transparent;
+            }}
             QLabel#ActiveBadge {{
                 background: {accent}; color: {accent_fg};
                 border-radius: 9px; padding: 2px 9px;
@@ -1142,7 +1185,13 @@ class GlassCenterWindow(QMainWindow):
             brw_inact = 88
         self.brw_opa_act_slider.setValue(max(75, min(100, brw_act)))
         self.brw_opa_inact_slider.setValue(max(70, min(100, brw_inact)))
+        kv_def = 68 if mode == "koyu" else 76
+        if "kvantum" in self._slider_rows:
+            self._slider_rows["kvantum"]["default"] = kv_def
+            self._slider_rows["kvantum"]["def_lbl"].setText(f"(vars. %{kv_def})")
         self.kv_opa_slider.setValue(read_kvantum_opacity(mode))
+        for m in self._slider_rows.values():
+            m["rst_btn"].setEnabled(m["slider"].value() != m["default"])
         self.gtk_blur_cb.setChecked(is_gtk_blur_enabled())
 
         # Parse glass-blur durum
@@ -1472,17 +1521,27 @@ class GlassCenterWindow(QMainWindow):
         )
         self.refresh_state()
 
-    def reset_blur_defaults(self):
+    def apply_glass_preset(self, preset_id: str):
         mode = detect_active_mode()
-        self.blur_slider.setValue(15)
-        self.noise_slider.setValue(3)
-        self.sys_opa_act_slider.setValue(80)
-        self.sys_opa_inact_slider.setValue(74)
-        self.brw_opa_act_slider.setValue(94)
-        self.brw_opa_inact_slider.setValue(88)
-        self.kv_opa_slider.setValue(68 if mode == "koyu" else 76)
+        kv_def = 68 if mode == "koyu" else 76
+        presets = {
+            "hafif": (11, 2, 90, 86, 96, 92, 82 if mode == "koyu" else 86),
+            "dengeli": (15, 3, 80, 74, 94, 88, kv_def),
+            "yogun": (15, 4, 72, 66, 86, 80, 60 if mode == "koyu" else 68),
+        }
+        b, n, sa, si, ba, bi, kv = presets.get(preset_id, presets["dengeli"])
+        self.blur_slider.setValue(b)
+        self.noise_slider.setValue(n)
+        self.sys_opa_act_slider.setValue(sa)
+        self.sys_opa_inact_slider.setValue(si)
+        self.brw_opa_act_slider.setValue(ba)
+        self.brw_opa_inact_slider.setValue(bi)
+        self.kv_opa_slider.setValue(kv)
         self.gtk_blur_cb.setChecked(True)
         self.apply_blur_tuning()
+
+    def reset_blur_defaults(self):
+        self.apply_glass_preset("dengeli")
 
     def confirm_remove_blur(self):
         ans = QMessageBox.question(
