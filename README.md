@@ -116,7 +116,7 @@ Ayrıntılı uygulama listesi için: [`extras/better-blur/README.md`](extras/bet
 ## Hızlı Tema Geçişi & Grafik Arayüz (**Glass Tema Merkezi**)
 
 Uygulama menüsünden (AppGrid / KRunner) **"Glass Tema Merkezi"** aratarak (veya `glass-merkez`) tüm ayarları grafik arayüzden yönetebilirsin:
-- **Tema & Duvar Kağıdı:** `Glass Koyu` / `Glass Açık` / `Alacakaranlık` önizleme kartlarıyla tek tıkla geçiş, duvar kağıdı seçici ve **Masaüstü + Kilit + Giriş Ekranı (Plasma Login / SDDM)** tek tuşla eşitleme; **6 pastel vurgu rengi + duvar kağıdından otomatik renk çekme**; **Otomatik Gündüz/Gece tema zamanlayıcısı**.
+- **Tema & Duvar Kağıdı:** `Glass Koyu` / `Glass Açık` / `Alacakaranlık` önizleme kartlarıyla tek tıkla geçiş, duvar kağıdı seçici ve **Masaüstü + Kilit + Giriş Ekranı (Plasma Login / SDDM)** tek tuşla eşitleme; **6 pastel vurgu rengi + Bing Günün Resmi (`org.kde.potd`) dahil duvar kağıdından canlı renk & kilit ekranı senkronu**; **Sağ üst Anurati saat boyutu/renk/gizleme**; **Otomatik Gündüz/Gece tema zamanlayıcısı**; **Sistem Tepsisi (Tray) hızlı menüsü (`glass-merkez --tray`)**.
 - **Buzlu Cam & Blur:** Canlı KWin / Better Blur DX / ABI durumu, tek tıkla kur/güncelle/kaldır, **Hafif / Dengeli / Yoğun Cam** hazır profilleri, **Kvantum + Aurorae eşzamanlı opaklık** dahil 3 gruplu hizalı kaydırıcılar (her satırda varsayılan değer ve tekil `↺` sıfırlama) ve **GTK3/GTK4 buzlu cam** aç/kapat anahtarı.
 - **Uygulama Listesi:** Listede olmayan bir GTK/Flatpak uygulamasına buzlu cam eklemek için **"Pencereye Tıklayıp Seç"** aracı.
 - **Güncelleme & Bakım:** KWin sürüm uyumsuzluğu veya GitHub'da yeni Glass Tema sürümü çıktığında üst uyarı bandı + masaüstü bildirimi (`glass-update-check.timer`, yeni sürüm başına tek bildirim), tek tıkla **KWin Eşitle / Kaynaktan Derle / Otomatik Derleme Hazırla** (`kwin-devel`), **GitHub'dan Güncelle**, **KDE Ayar Yedekleme**, **Standart KDE Breeze'e Güvenli Geri Dönüş** ve onaylı **Oturumu Kapat** seçenekleri.
@@ -132,9 +132,9 @@ tema-degistir toggle
 
 ---
 
-## Başka Bir Dağıtımda (Arch / Ubuntu / openSUSE) Kurulum
+## Başka Bir Dağıtımda (Arch / Ubuntu / Kubuntu / openSUSE) Kurulum
 
-`./kur.sh --panel` tüm tema, plasmoid ve panel ayarlarını dağıtım bağımsız kurar. Yalnızca şu bağımlılıkları kendi paket yöneticinden kurman yeterlidir:
+`./kur.sh --hepsi` artık **Fedora (`dnf5`), Arch (`pacman`), Ubuntu/Kubuntu/Debian (`apt-get`) ve openSUSE (`zypper`)** paket yöneticilerini ve **Plasma Login / SDDM** giriş yöneticilerini otomatik algılayıp kurar. İsteğe bağlı manuel bağımlılık listesi:
 - `kvantum`, `breeze-gtk`, `python3-pyqt6`, `cava`, `gettext`, `qt6-websockets` (QML modülü dahil), `python-websockets`, `jetbrains-mono` fontu (`Anurati` ve `Poppins` fontları pakete dahildir)
 - **AppGrid Launcher:** [`xarbit/plasma6-applet-appgrid`](https://github.com/xarbit/plasma6-applet-appgrid)
 - **Fluent Orange Simgeler:** [`vinceliuice/Fluent-icon-theme`](https://github.com/vinceliuice/Fluent-icon-theme) (`./install.sh orange`)

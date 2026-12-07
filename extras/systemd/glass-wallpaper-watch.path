@@ -1,0 +1,10 @@
+[Unit]
+Description=Glass Duvar Kağıdı / Bing Günün Resmi Değişiklik İzleyici
+
+[Path]
+PathChanged=%h/.cache/plasma_engine_potd
+PathChanged=%h/.config/plasma-org.kde.plasma.desktop-appletsrc
+Unit=glass-wallpaper-watch.service
+
+[Install]
+WantedBy=graphical-session.target

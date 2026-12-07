@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""
+Glass Duvar Kağıdı & Bing Günün Resmi (org.kde.potd) Canlı Senkron Motoru
+- Statik görsel (org.kde.image) ve Günün Resmi (org.kde.potd: Bing, NASA APOD, Unsplash vb.) algılar.
+- Uyumlu pastel Koyu/Açık vurgu rengi üretir; KDE, GTK3/GTK4/Flatpak ve Anurati saatine uygular.
+- İsteğe bağlı olarak kilit ekranı duvar kağıdını da eşitler.
+"""
+
+import colorsys
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import unquote
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QImage
+
+HOME = Path.home()
+STATE_DIR = HOME / ".local/state/glass-theme"
+CACHE_DIR = HOME / ".cache/glass-theme"
+SYNC_CFG_FILE = STATE_DIR / "wallpaper-sync.json"
+ACCENT_FILE = STATE_DIR / "accent.json"
+LAST_FP_FILE = STATE_DIR / "last-wallpaper-fp"
+CLEAN_WALL_COPY = CACHE_DIR / "current-wallpaper.jpg"
+DEFAULT_WALL = HOME / "Pictures/Wallpapers/hummingbird-lily-clean.jpg"
+
+
+def find_qdbus():
+    for name in ("qdbus6", "qdbus-qt6", "qdbus"):
+        p = shutil.which(name)
+        if p:
+            return p
+    return None
+
+
+def kread(file_name, group, key, default=""):
+    try:
+        out = subprocess.check_output(
+            ["kreadconfig6", "--file", file_name, "--group", group, "--key", key],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return out if out != "" else default
+    except Exception:
+        return default
+
+
+def detect_active_mode() -> str:
+    lnf = kread("kdeglobals", "KDE", "LookAndFeelPackage", "")
+    if "glasslight" in lnf:
+        return "acik"
+    if "glasstwilight" in lnf:
+        return "alacakaranlik"
+    return "koyu"
+
+
+def detect_active_wallpaper() -> tuple[str, str]:
+    """Returns (image_path, source_kind) supporting org.kde.potd (Bing/APOD/etc.) and org.kde.image."""
+    applets = HOME / ".config/plasma-org.kde.plasma.desktop-appletsrc"
+    potd_dir = HOME / ".cache/plasma_engine_potd"
+    if applets.is_file():
+        text = applets.read_text(encoding="utf-8", errors="ignore")
+        # Find desktop containments (plugin=org.kde.plasma.folder or org.kde.desktopcontainment)
+        blocks = re.split(r"(?m)^(?=\[Containments\]\[\d+\]\s*$)", text)
+        for blk in blocks:
+            m_id = re.match(r"\[Containments\]\[(\d+)\]", blk)
+            if not m_id:
+                continue
+            if "plugin=org.kde.plasma.folder" not in blk and "plugin=org.kde.desktopcontainment" not in blk:
+                continue
+            cid = m_id.group(1)
+            wp_m = re.search(r"(?m)^wallpaperplugin=(.+)$", blk)
+            wp_plugin = wp_m.group(1).strip() if wp_m else "org.kde.image"
+
+            if wp_plugin == "org.kde.potd" and potd_dir.is_dir():
+                prov_m = re.search(
+                    rf"\[Containments\]\[{cid}\]\[Wallpaper\]\[org\.kde\.potd\]\[General\][^\[]*?Provider=([^\n]+)",
+                    text,
+                    re.S,
+                )
+                provider = prov_m.group(1).strip() if prov_m else "bing"
+                cands = [
+                    p for p in potd_dir.iterdir()
+                    if p.is_file() and not p.name.endswith(".json") and p.name.startswith(provider)
+                ]
+                if not cands:
+                    cands = [p for p in potd_dir.iterdir() if p.is_file() and not p.name.endswith(".json")]
+                if cands:
+                    newest = max(cands, key=lambda p: p.stat().st_mtime)
+                    return str(newest), f"potd:{provider}"
+
+            img_m = re.search(
+                rf"\[Containments\]\[{cid}\]\[Wallpaper\]\[org\.kde\.image\]\[General\][^\[]*?Image=([^\n]+)",
+                text,
+                re.S,
+            )
+            if img_m:
+                val = img_m.group(1).strip()
+                if val.startswith("file://"):
+                    val = unquote(val[7:])
+                if os.path.isfile(val):
+                    return val, "image"
+
+    if DEFAULT_WALL.is_file():
+        return str(DEFAULT_WALL), "default"
+    return "", "none"
+
+
+def materialize_clean_image(src_path: str) -> str:
+    """Ensures a clean .jpg path without colons (needed for Bing PoTD files like bing:1920:1080)."""
+    if ":" not in os.path.basename(src_path) and os.path.splitext(src_path)[1].lower() in (".jpg", ".jpeg", ".png", ".webp"):
+        return src_path
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    img = QImage(src_path)
+    if not img.isNull():
+        img.save(str(CLEAN_WALL_COPY), "JPG", 92)
+        return str(CLEAN_WALL_COPY)
+    shutil.copy2(src_path, CLEAN_WALL_COPY)
+    return str(CLEAN_WALL_COPY)
+
+
+def extract_accent(image_path: str) -> tuple[str, str, str]:
+    """Returns (dark_accent, light_accent, clock_pastel_tint)."""
+    img = QImage(image_path)
+    if img.isNull():
+        return "#e5966a", "#d47a4a", "#f5d8c8"
+    small = img.scaled(48, 48, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation)
+    buckets = {}
+    for y in range(small.height()):
+        for x in range(small.width()):
+            c = small.pixelColor(x, y)
+            h, s, v = colorsys.rgb_to_hsv(c.red() / 255.0, c.green() / 255.0, c.blue() / 255.0)
+            if s < 0.22 or v < 0.18 or v > 0.96:
+                continue
+            b = int(h * 18) % 18
+            weight = s * (1.0 - abs(v - 0.65))
+            buckets[b] = buckets.get(b, [0.0, 0.0])
+            buckets[b][0] += weight
+            buckets[b][1] += h * weight
+    if not buckets:
+        return "#e5966a", "#d47a4a", "#f5d8c8"
+    best = max(buckets.values(), key=lambda x: x[0])
+    hue = (best[1] / best[0]) % 1.0
+    r1, g1, b1 = colorsys.hls_to_rgb(hue, 0.66, 0.62)
+    r2, g2, b2 = colorsys.hls_to_rgb(hue, 0.50, 0.60)
+    r3, g3, b3 = colorsys.hls_to_rgb(hue, 0.88, 0.68)
+    return (
+        f"#{int(r1*255):02x}{int(g1*255):02x}{int(b1*255):02x}",
+        f"#{int(r2*255):02x}{int(g2*255):02x}{int(b2*255):02x}",
+        f"#{int(r3*255):02x}{int(g3*255):02x}{int(b3*255):02x}",
+    )
+
+
+def apply_accent(dark_hex: str, light_hex: str, mode: str):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    ACCENT_FILE.write_text(json.dumps({"dark": dark_hex, "light": light_hex}, indent=2), encoding="utf-8")
+    active = dark_hex if mode == "koyu" else light_hex
+    fg = "#14181e" if mode == "koyu" else "#ffffff"
+    subprocess.run(
+        ["plasma-apply-colorscheme", "--accent-color", active],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    gtk3_css = (
+        f"@define-color theme_selected_bg_color {active};\n"
+        f"@define-color theme_selected_fg_color {fg};\n"
+        f"button.suggested-action, switch:checked, progressbar progress, scale highlight, selection, *:selected {{\n"
+        f"    background-color: {active};\n"
+        f"    border-color: {active};\n"
+        f"    color: {fg};\n"
+        f"}}\n"
+        f"entry:focus, spinbutton:focus-within {{ border-color: {active}; }}\n"
+    )
+    gtk4_css = (
+        f"@define-color accent_bg_color {active};\n"
+        f"@define-color accent_color {active};\n"
+        f"@define-color accent_fg_color {fg};\n"
+        f":root {{\n"
+        f"    --accent-bg-color: {active};\n"
+        f"    --accent-color: {active};\n"
+        f"    --accent-fg-color: {fg};\n"
+        f"}}\n"
+    )
+    variant = "glass-dark" if mode == "koyu" else "glass-light"
+    blur_on = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
+    for folder, body in (("gtk-3.0", gtk3_css), ("gtk-4.0", gtk4_css)):
+        gtkdir = HOME / ".config" / folder
+        if not gtkdir.is_dir():
+            continue
+        (gtkdir / "glass-accent.css").write_text(body, encoding="utf-8")
+        css_path = gtkdir / "gtk.css"
+        if not (gtkdir / f"{variant}.css").is_file():
+            continue
+        content = css_path.read_text(encoding="utf-8") if css_path.is_file() else ""
+        content = re.sub(r"\n?/\* GLASS-THEME-START \*/.*?/\* GLASS-THEME-END \*/\n?", "\n", content, flags=re.S)
+        lines = [l for l in content.splitlines() if l.strip()]
+        if not any("colors.css" in l for l in lines):
+            lines.insert(0, "@import 'colors.css';")
+        block = ["/* GLASS-THEME-START */", f"@import '{variant}.css';"]
+        if blur_on and (gtkdir / f"{variant}-blur.css").is_file():
+            block.append(f"@import '{variant}-blur.css';")
+        block.append("@import 'glass-accent.css';")
+        block.append("/* GLASS-THEME-END */")
+        css_path.write_text("\n".join(lines) + "\n" + "\n".join(block) + "\n", encoding="utf-8")
+
+
+def tint_anurati_clock(day_hex: str, date_hex: str | None = None):
+    qdbus = find_qdbus()
+    if not qdbus:
+        return
+    d_hex = date_hex or day_hex
+    js = (
+        'var ds = desktops(); '
+        'for (var i = 0; i < ds.length; i++) { '
+        '  var ws = ds[i].widgets(); '
+        '  for (var j = 0; j < ws.length; j++) { '
+        '    if (ws[j].type === "org.kde.plasma.bettermodernclock") { '
+        '      ws[j].currentConfigGroup = ["Appearance"]; '
+        f'      ws[j].writeConfig("day_font_color", "{day_hex}"); '
+        f'      ws[j].writeConfig("date_font_color", "{d_hex}"); '
+        f'      ws[j].writeConfig("time_font_color", "{d_hex}"); '
+        '    } '
+        '  } '
+        '}'
+    )
+    subprocess.run(
+        [qdbus, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", js],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def main():
+    args = sys.argv[1:]
+    if "--detect" in args:
+        path, kind = detect_active_wallpaper()
+        clean = materialize_clean_image(path) if path else ""
+        print(json.dumps({"path": path, "clean_path": clean, "kind": kind}, ensure_ascii=False))
+        return
+
+    from_watcher = "--from-watcher" in args
+    force = "--force" in args
+
+    cfg = {"auto_accent": False, "sync_clock_color": True, "sync_lockscreen": True}
+    if SYNC_CFG_FILE.is_file():
+        try:
+            cfg.update(json.loads(SYNC_CFG_FILE.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+
+    if from_watcher and not (cfg.get("auto_accent") or cfg.get("sync_lockscreen")):
+        return
+
+    path, kind = detect_active_wallpaper()
+    if not path or not os.path.isfile(path):
+        return
+
+    st = os.stat(path)
+    fp = hashlib.sha256(f"{path}:{st.st_size}:{int(st.st_mtime)}".encode()).hexdigest()[:16]
+    if from_watcher and not force and LAST_FP_FILE.is_file():
+        if LAST_FP_FILE.read_text(encoding="utf-8").strip() == fp:
+            return
+
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    LAST_FP_FILE.write_text(fp, encoding="utf-8")
+
+    clean_path = materialize_clean_image(path)
+    mode = detect_active_mode()
+
+    if cfg.get("auto_accent") or force:
+        dk, lt, clock_tint = extract_accent(clean_path)
+        apply_accent(dk, lt, mode)
+        if cfg.get("sync_clock_color", True):
+            tint_anurati_clock(clock_tint, clock_tint)
+        print(f"Vurgu rengi eşitlendi ({kind}): Koyu={dk}, Açık={lt}, Saat={clock_tint}")
+
+    if cfg.get("sync_lockscreen") or force:
+        subprocess.run(
+            [
+                "kwriteconfig6", "--file", "kscreenlockerrc",
+                "--group", "Greeter", "--group", "Wallpaper",
+                "--group", "org.kde.image", "--group", "General",
+                "--key", "Image", f"file://{clean_path}",
+            ],
+            check=False,
+        )
+        print(f"Kilit ekranı duvar kağıdı eşitlendi: {clean_path}")
+
+
+if __name__ == "__main__":
+    main()

@@ -46,7 +46,15 @@ EOF
     esac
 done
 
-# Auto-detect active desktop wallpaper if not explicitly provided
+# Auto-detect active desktop wallpaper (supports org.kde.potd Bing/APOD & org.kde.image)
+if [[ -z "$WALLPAPER" ]]; then
+    if [[ -x "$HOME/.local/bin/glass-duvarkagidi-esitle" ]]; then
+        DETECTED="$("$HOME/.local/bin/glass-duvarkagidi-esitle" --detect 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("clean_path",""))' 2>/dev/null || true)"
+        if [[ -n "$DETECTED" && -f "$DETECTED" ]]; then
+            WALLPAPER="$DETECTED"
+        fi
+    fi
+fi
 if [[ -z "$WALLPAPER" ]]; then
     APPLETS_RC="$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc"
     if [[ -f "$APPLETS_RC" ]]; then

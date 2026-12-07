@@ -107,6 +107,9 @@ fi
 if [[ -f "$REPO_DIR/bin/glass-zamanli-tema" ]]; then
     install -m 755 "$REPO_DIR/bin/glass-zamanli-tema" "$HOME/.local/bin/glass-zamanli-tema"
 fi
+if [[ -f "$REPO_DIR/bin/glass-duvarkagidi-esitle" ]]; then
+    install -m 755 "$REPO_DIR/bin/glass-duvarkagidi-esitle" "$HOME/.local/bin/glass-duvarkagidi-esitle"
+fi
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/glass-merkez.desktop" > "$HOME/.local/share/applications/glass-merkez.desktop"
 
@@ -120,6 +123,8 @@ if [[ -d "$REPO_DIR/extras/systemd" ]]; then
     cp -a "$REPO_DIR/extras/systemd/glass-update-check.timer" "$HOME/.config/systemd/user/"
     cp -a "$REPO_DIR/extras/systemd/glass-daynight.service" "$HOME/.config/systemd/user/" 2>/dev/null || true
     cp -a "$REPO_DIR/extras/systemd/glass-daynight.timer" "$HOME/.config/systemd/user/" 2>/dev/null || true
+    cp -a "$REPO_DIR/extras/systemd/glass-wallpaper-watch.path" "$HOME/.config/systemd/user/" 2>/dev/null || true
+    cp -a "$REPO_DIR/extras/systemd/glass-wallpaper-watch.service" "$HOME/.config/systemd/user/" 2>/dev/null || true
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     systemctl --user enable --now glass-update-check.timer >/dev/null 2>&1 || true
 fi
@@ -199,6 +204,15 @@ if $INSTALL_DEPS; then
             dnf5 install -y kvantum breeze-gtk python3-pyqt6 cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna plasma-applet-appgrid || \
             dnf5 install -y kvantum breeze-gtk python3-pyqt6 cava gettext qt6-qtwebsockets-devel python3-websockets jetbrains-mono-fonts-all haruna
         '
+    elif command -v pacman >/dev/null 2>&1; then
+        pkexec pacman -S --needed --noconfirm kvantum breeze-gtk python-pyqt6 cava gettext qt6-websockets python-websockets ttf-jetbrains-mono haruna || true
+    elif command -v apt-get >/dev/null 2>&1; then
+        pkexec bash -c '
+            apt-get update &&
+            apt-get install -y qt6-style-kvantum breeze-gtk-theme python3-pyqt6 cava gettext qml6-module-qtwebsockets python3-websockets fonts-jetbrains-mono haruna
+        ' || true
+    elif command -v zypper >/dev/null 2>&1; then
+        pkexec zypper --non-interactive install --no-recommends kvantum-manager kvantum-qt6 breeze6-gtk python3-qt6 cava gettext-runtime qt6-websockets-imports python3-websockets jetbrains-mono-fonts haruna || true
     fi
     if [[ ! -d "$HOME/.local/share/icons/Fluent-orange-dark" ]]; then
         rm -rf /tmp/Fluent-icon-theme

@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer
-from PyQt6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
+from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -37,6 +38,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QStackedWidget,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -46,6 +48,8 @@ STATE_DIR = HOME / ".local/state/glass-blur"
 THEME_STATE_DIR = HOME / ".local/state/glass-theme"
 ACCENT_FILE = THEME_STATE_DIR / "accent.json"
 SCHEDULE_FILE = THEME_STATE_DIR / "schedule.json"
+WALL_SYNC_FILE = THEME_STATE_DIR / "wallpaper-sync.json"
+TRAY_AUTOSTART_FILE = HOME / ".config/autostart/glass-merkez-tray.desktop"
 EXTRA_CLASSES_FILE = STATE_DIR / "extra-classes"
 DEFAULT_WALLPAPER = HOME / "Pictures/Wallpapers/hummingbird-lily-clean.jpg"
 
@@ -113,7 +117,17 @@ def detect_active_mode():
     return "koyu"
 
 
-def detect_wallpaper():
+def detect_wallpaper_info() -> tuple[str, str]:
+    sync_tool = find_tool("glass-duvarkagidi-esitle")
+    if os.path.isfile(sync_tool) and os.access(sync_tool, os.X_OK):
+        try:
+            out = subprocess.check_output([sync_tool, "--detect"], text=True, stderr=subprocess.DEVNULL).strip()
+            d = json.loads(out)
+            p = d.get("clean_path") or d.get("path") or ""
+            if p and os.path.isfile(p):
+                return p, d.get("kind", "image")
+        except Exception:
+            pass
     applets = HOME / ".config/plasma-org.kde.plasma.desktop-appletsrc"
     if applets.is_file():
         text = applets.read_text(encoding="utf-8", errors="ignore")
@@ -128,8 +142,12 @@ def detect_wallpaper():
                 from urllib.parse import unquote
                 val = unquote(val[7:])
             if os.path.isfile(val):
-                return val
-    return str(DEFAULT_WALLPAPER) if DEFAULT_WALLPAPER.is_file() else ""
+                return val, "image"
+    return (str(DEFAULT_WALLPAPER), "default") if DEFAULT_WALLPAPER.is_file() else ("", "none")
+
+
+def detect_wallpaper():
+    return detect_wallpaper_info()[0]
 
 
 def read_kvantum_opacity(mode: str) -> int:
@@ -416,7 +434,9 @@ class GlassCenterWindow(QMainWindow):
         self._last_update_info = {}
         self._banner_action = None
 
-        self.current_wallpaper = detect_wallpaper()
+        self.current_wallpaper, self.current_wallpaper_kind = detect_wallpaper_info()
+        self.tray_icon = None
+        self.tray_mode = False
         self._build_ui()
         self._apply_chrome_style()
         self.refresh_state()
@@ -646,10 +666,22 @@ class GlassCenterWindow(QMainWindow):
         sw_row.addStretch()
         al.addLayout(sw_row)
 
-        wall_acc_btn = QPushButton("Duvar Kağıdından Otomatik Renk Çek")
+        wall_acc_btn = QPushButton("Duvar Kağıdından Renk Çek (Bing Dahil)")
         wall_acc_btn.setIcon(QIcon.fromTheme("color-picker"))
         wall_acc_btn.clicked.connect(self.extract_wallpaper_accent)
         al.addWidget(wall_acc_btn)
+
+        self.auto_wall_acc_cb = QCheckBox("Duvar kağıdı / Bing değişince rengi otomatik güncelle")
+        self.auto_wall_acc_cb.toggled.connect(self.save_wallpaper_sync_prefs)
+        al.addWidget(self.auto_wall_acc_cb)
+
+        self.auto_clock_tint_cb = QCheckBox("Sağ üst Anurati saatini vurgu rengiyle eşitle")
+        self.auto_clock_tint_cb.toggled.connect(self.save_wallpaper_sync_prefs)
+        al.addWidget(self.auto_clock_tint_cb)
+
+        self.auto_lock_wall_cb = QCheckBox("Bing / duvar kağıdı değişince kilit ekranını da eşitle")
+        self.auto_lock_wall_cb.toggled.connect(self.save_wallpaper_sync_prefs)
+        al.addWidget(self.auto_lock_wall_cb)
         al.addStretch()
         extras_row.addWidget(acc_card, 1)
 
@@ -698,6 +730,67 @@ class GlassCenterWindow(QMainWindow):
         extras_row.addWidget(sch_card, 1)
 
         lay.addLayout(extras_row)
+
+        # Anurati Desktop Clock & System Tray Quick Controls card
+        clk_tray_row = QHBoxLayout()
+        clk_tray_row.setSpacing(12)
+
+        clk_card = QFrame()
+        clk_card.setObjectName("GlassCard")
+        cl = QVBoxLayout(clk_card)
+        cl.setContentsMargins(14, 12, 14, 12)
+        cl.setSpacing(8)
+        ct = QLabel("Sağ Üst Anurati Saat")
+        ct.setObjectName("SectionTitle")
+        cl.addWidget(ct)
+
+        cs_row = QHBoxLayout()
+        cs_row.addWidget(QLabel("Boyut:"))
+        self.clock_size_slider = QSlider(Qt.Orientation.Horizontal)
+        self.clock_size_slider.setRange(36, 72)
+        self.clock_size_slider.setValue(56)
+        self.clock_size_val = QLabel("56 pt")
+        self.clock_size_val.setObjectName("CardTitle")
+        self.clock_size_slider.valueChanged.connect(lambda v: self.clock_size_val.setText(f"{v} pt"))
+        cs_row.addWidget(self.clock_size_slider, 1)
+        cs_row.addWidget(self.clock_size_val)
+        cl.addLayout(cs_row)
+
+        cb_row = QHBoxLayout()
+        btn_clk_apply = QPushButton("Saati Uygula")
+        btn_clk_apply.setObjectName("PrimaryButton")
+        btn_clk_apply.clicked.connect(self.apply_clock_settings)
+        btn_clk_toggle = QPushButton("Göster / Gizle")
+        btn_clk_toggle.clicked.connect(self.toggle_desktop_clock)
+        cb_row.addWidget(btn_clk_apply)
+        cb_row.addWidget(btn_clk_toggle)
+        cb_row.addStretch()
+        cl.addLayout(cb_row)
+        clk_tray_row.addWidget(clk_card, 1)
+
+        tray_card = QFrame()
+        tray_card.setObjectName("GlassCard")
+        trl = QVBoxLayout(tray_card)
+        trl.setContentsMargins(14, 12, 14, 12)
+        trl.setSpacing(8)
+        trt = QLabel("Sistem Tepsisi (Tray) Hızlı Menü")
+        trt.setObjectName("SectionTitle")
+        trl.addWidget(trt)
+
+        self.tray_auto_cb = QCheckBox("Oturum açılışında tepsi ikonunu otomatik başlat")
+        self.tray_auto_cb.toggled.connect(self.toggle_tray_autostart)
+        trl.addWidget(self.tray_auto_cb)
+
+        tr_row = QHBoxLayout()
+        btn_tray_now = QPushButton("Tepsi İkonunu Şimdi Göster")
+        btn_tray_now.setIcon(QIcon.fromTheme("preferences-desktop-theme"))
+        btn_tray_now.clicked.connect(self.ensure_tray_icon)
+        tr_row.addWidget(btn_tray_now)
+        tr_row.addStretch()
+        trl.addLayout(tr_row)
+        clk_tray_row.addWidget(tray_card, 1)
+
+        lay.addLayout(clk_tray_row)
 
         # Quick desktop actions
         quick_card = QFrame()
@@ -1372,9 +1465,10 @@ class GlassCenterWindow(QMainWindow):
         for mid, card in self.theme_cards.items():
             card.set_selected(mid == mode)
 
-        wall = self.wall_input.text().strip() or detect_wallpaper()
-        self.wall_input.setText(wall)
-        self._update_wall_thumb(wall)
+        wall, wkind = detect_wallpaper_info()
+        if not self.wall_input.text().strip() or wkind.startswith("potd:"):
+            self.wall_input.setText(wall)
+        self._update_wall_thumb(self.wall_input.text().strip() or wall)
 
         # Blur sliders
         bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
@@ -1484,6 +1578,18 @@ class GlassCenterWindow(QMainWindow):
                 pass
         else:
             self.sched_cb.setChecked(self._is_unit_active("glass-daynight.timer"))
+
+        # Load Wallpaper / Bing auto-sync preferences
+        ws_cfg = {"auto_accent": False, "sync_clock_color": True, "sync_lockscreen": True}
+        if WALL_SYNC_FILE.is_file():
+            try:
+                ws_cfg.update(json.loads(WALL_SYNC_FILE.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+        self._set_checkbox_silent(self.auto_wall_acc_cb, bool(ws_cfg.get("auto_accent", False)))
+        self._set_checkbox_silent(self.auto_clock_tint_cb, bool(ws_cfg.get("sync_clock_color", True)))
+        self._set_checkbox_silent(self.auto_lock_wall_cb, bool(ws_cfg.get("sync_lockscreen", True)))
+        self._set_checkbox_silent(self.tray_auto_cb, TRAY_AUTOSTART_FILE.is_file())
 
     def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
         cb.blockSignals(True)
@@ -1635,11 +1741,17 @@ class GlassCenterWindow(QMainWindow):
     def apply_custom_accent(self, dark_hex: str, light_hex: str, label: str = ""):
         mode = detect_active_mode()
         write_accent_everywhere(dark_hex, light_hex, mode)
+        if self.auto_clock_tint_cb.isChecked():
+            c = QColor(dark_hex)
+            tint = c.lighter(135).name()
+            self._tint_desktop_clock(tint)
         self._apply_chrome_style()
         self.status_lbl.setText(f"Vurgu rengi uygulandı: {label or dark_hex} (Koyu {dark_hex} / Açık {light_hex})")
 
     def extract_wallpaper_accent(self):
-        path = self.wall_input.text().strip() or detect_wallpaper()
+        path, kind = detect_wallpaper_info()
+        if not path:
+            path = self.wall_input.text().strip()
         if not path or not os.path.isfile(path):
             QMessageBox.warning(self, "Duvar Kağıdı Yok", "Önce geçerli bir duvar kağıdı seçmelisin.")
             return
@@ -1647,7 +1759,199 @@ class GlassCenterWindow(QMainWindow):
         if not res:
             QMessageBox.warning(self, "Okunamadı", "Duvar kağıdı görseli analiz edilemedi.")
             return
-        self.apply_custom_accent(res[0], res[1], "Duvar Kağıdı")
+        lbl = f"Bing / {kind}" if kind.startswith("potd:") else "Duvar Kağıdı"
+        self.apply_custom_accent(res[0], res[1], lbl)
+
+    def save_wallpaper_sync_prefs(self):
+        THEME_STATE_DIR.mkdir(parents=True, exist_ok=True)
+        cfg = {
+            "auto_accent": self.auto_wall_acc_cb.isChecked(),
+            "sync_clock_color": self.auto_clock_tint_cb.isChecked(),
+            "sync_lockscreen": self.auto_lock_wall_cb.isChecked(),
+        }
+        WALL_SYNC_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+        if cfg["auto_accent"] or cfg["sync_lockscreen"]:
+            subprocess.run(["systemctl", "--user", "enable", "--now", "glass-wallpaper-watch.path"], check=False)
+            self.run_cmd([find_tool("glass-duvarkagidi-esitle"), "--force"], "Duvar kağıdı / Bing senkronu etkinleştirildi...")
+        else:
+            subprocess.run(["systemctl", "--user", "disable", "--now", "glass-wallpaper-watch.path"], check=False)
+            self.status_lbl.setText("Duvar kağıdı / Bing otomatik senkronu kapatıldı.")
+
+    def _tint_desktop_clock(self, hex_color: str):
+        qdbus = find_qdbus()
+        if not qdbus:
+            return
+        js = (
+            'var ds = desktops(); '
+            'for (var i = 0; i < ds.length; i++) { '
+            '  var ws = ds[i].widgets(); '
+            '  for (var j = 0; j < ws.length; j++) { '
+            '    if (ws[j].type === "org.kde.plasma.bettermodernclock") { '
+            '      ws[j].currentConfigGroup = ["Appearance"]; '
+            f'      ws[j].writeConfig("day_font_color", "{hex_color}"); '
+            f'      ws[j].writeConfig("date_font_color", "{hex_color}"); '
+            f'      ws[j].writeConfig("time_font_color", "{hex_color}"); '
+            '    } '
+            '  } '
+            '}'
+        )
+        subprocess.run(
+            [qdbus, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", js],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def apply_clock_settings(self):
+        qdbus = find_qdbus()
+        if not qdbus:
+            return
+        sz = self.clock_size_slider.value()
+        date_sz = max(12, round(sz * 0.29))
+        dk, _ = read_accent_pair()
+        col = QColor(dk).lighter(135).name() if self.auto_clock_tint_cb.isChecked() else "#f5d8c8"
+        js = (
+            'var ds = desktops(); '
+            'for (var i = 0; i < ds.length; i++) { '
+            '  var ws = ds[i].widgets(); '
+            '  for (var j = 0; j < ws.length; j++) { '
+            '    if (ws[j].type === "org.kde.plasma.bettermodernclock") { '
+            '      ws[j].currentConfigGroup = ["Appearance"]; '
+            f'      ws[j].writeConfig("day_font_size", {sz}); '
+            f'      ws[j].writeConfig("date_font_size", {date_sz}); '
+            f'      ws[j].writeConfig("day_font_color", "{col}"); '
+            f'      ws[j].writeConfig("date_font_color", "{col}"); '
+            '    } '
+            '  } '
+            '}'
+        )
+        subprocess.run([qdbus, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", js], check=False)
+        self.status_lbl.setText(f"Anurati saat güncellendi ({sz} pt, {col}).")
+
+    def toggle_desktop_clock(self):
+        qdbus = find_qdbus()
+        if not qdbus:
+            return
+        sz = self.clock_size_slider.value()
+        date_sz = max(12, round(sz * 0.29))
+        dk, _ = read_accent_pair()
+        col = QColor(dk).lighter(135).name() if self.auto_clock_tint_cb.isChecked() else "#f5d8c8"
+        js = (
+            'var ds = desktops(); var removed = false; '
+            'for (var i = 0; i < ds.length; i++) { '
+            '  var ws = ds[i].widgets(); '
+            '  for (var j = 0; j < ws.length; j++) { '
+            '    if (ws[j].type === "org.kde.plasma.bettermodernclock") { ws[j].remove(); removed = true; } '
+            '  } '
+            '} '
+            'if (!removed && ds.length > 0) { '
+            '  var d = ds[0]; '
+            '  var g = (typeof screenGeometry === "function") ? screenGeometry(d.screen) : null; '
+            '  var sw = (g && g.width > 0) ? g.width : 1920; '
+            '  var cw = Math.min(560, Math.max(360, sw - 40)); '
+            '  var cx = Math.max(20, sw - cw - Math.round(sw * 0.125)); '
+            '  var c = d.addWidget("org.kde.plasma.bettermodernclock", cx, 28, cw, 145); '
+            '  if (c) { '
+            '    c.currentConfigGroup = ["Appearance"]; '
+            '    c.writeConfig("fontFamilyDay", "Anurati"); '
+            '    c.writeConfig("fontFamilyDate", "Poppins"); '
+            f'    c.writeConfig("day_font_size", {sz}); '
+            f'    c.writeConfig("date_font_size", {date_sz}); '
+            '    c.writeConfig("day_letter_spacing", 10); '
+            '    c.writeConfig("date_letter_spacing", 4); '
+            f'    c.writeConfig("day_font_color", "{col}"); '
+            f'    c.writeConfig("date_font_color", "{col}"); '
+            '    c.writeConfig("date_format", "dd MMMM yyyy"); '
+            '    c.writeConfig("show_day", true); c.writeConfig("show_date", true); c.writeConfig("show_time", false); '
+            '    c.writeConfig("use_local_day_name", true); c.writeConfig("use_local_date_name", true); '
+            '    c.writeConfig("useSystemShadow", true); '
+            '  } '
+            '}'
+        )
+        subprocess.run([qdbus, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", js], check=False)
+        self.status_lbl.setText("Masaüstü Anurati saati açıldı / kapatıldı.")
+
+    def toggle_tray_autostart(self, enabled: bool):
+        TRAY_AUTOSTART_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if enabled:
+            TRAY_AUTOSTART_FILE.write_text(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Glass Tema Merkezi (Tepsi)\n"
+                f"Exec={find_tool('glass-merkez')} --tray\n"
+                "Icon=preferences-desktop-theme\n"
+                "Terminal=false\n"
+                "X-KDE-autostart-after=panel\n",
+                encoding="utf-8",
+            )
+            self.ensure_tray_icon()
+            self.status_lbl.setText("Tepsi hızlı menüsü açılışa eklendi.")
+        else:
+            if TRAY_AUTOSTART_FILE.is_file():
+                TRAY_AUTOSTART_FILE.unlink()
+            self.status_lbl.setText("Tepsi hızlı menüsü açılıştan kaldırıldı.")
+
+    def ensure_tray_icon(self):
+        if self.tray_icon is not None:
+            self.tray_icon.show()
+            return
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self.status_lbl.setText("Sistem tepsisi kullanılamıyor.")
+            return
+        tray = QSystemTrayIcon(QIcon.fromTheme("preferences-desktop-theme"), self)
+        tray.setToolTip("Glass Tema Merkezi — Hızlı Menü")
+        menu = QMenu()
+
+        for mid, lbl in (("koyu", "Glass Koyu"), ("acik", "Glass Açık"), ("alacakaranlik", "Glass Alacakaranlık")):
+            act = QAction(lbl, menu)
+            act.triggered.connect(lambda _c, m=mid: self.apply_theme_mode(m))
+            menu.addAction(act)
+
+        menu.addSeparator()
+        for pid, lbl in (("hafif", "Hafif Cam"), ("dengeli", "Dengeli Cam"), ("yogun", "Yoğun Cam")):
+            act = QAction(lbl, menu)
+            act.triggered.connect(lambda _c, p=pid: self.apply_glass_preset(p))
+            menu.addAction(act)
+
+        menu.addSeparator()
+        act_wall = QAction("Duvar Kağıdından Renk Çek (Bing)", menu)
+        act_wall.triggered.connect(self.extract_wallpaper_accent)
+        menu.addAction(act_wall)
+
+        act_open = QAction("Glass Tema Merkezi'ni Aç", menu)
+        act_open.triggered.connect(self._show_and_raise)
+        menu.addAction(act_open)
+
+        act_quit = QAction("Tepsiden Çık", menu)
+        act_quit.triggered.connect(self._quit_completely)
+        menu.addAction(act_quit)
+
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._on_tray_activated)
+        tray.show()
+        self.tray_icon = tray
+        self.tray_mode = True
+        self.status_lbl.setText("Sistem tepsisi ikonu etkinleştirildi.")
+
+    def _on_tray_activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            if self.isVisible():
+                self.hide()
+            else:
+                self._show_and_raise()
+
+    def _show_and_raise(self):
+        self.refresh_state()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _quit_completely(self):
+        self.tray_mode = False
+        if self.tray_icon:
+            self.tray_icon.hide()
+        QApplication.quit()
 
     def save_daynight_schedule(self):
         dt = self.day_time_in.text().strip()
@@ -1918,6 +2222,10 @@ class GlassCenterWindow(QMainWindow):
             self.settings.setValue("window_width", self.width())
             self.settings.setValue("window_height", self.height())
             self.settings.sync()
+        if self.tray_mode and self.tray_icon and self.tray_icon.isVisible():
+            event.ignore()
+            self.hide()
+            return
         super().closeEvent(event)
 
 
@@ -1926,7 +2234,11 @@ def main():
     app.setApplicationName("Glass Tema Merkezi")
     app.setDesktopFileName("glass-merkez")
     win = GlassCenterWindow()
-    win.show()
+    if "--tray" in sys.argv:
+        app.setQuitOnLastWindowClosed(False)
+        win.ensure_tray_icon()
+    else:
+        win.show()
     sys.exit(app.exec())
 
 
