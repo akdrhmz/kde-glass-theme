@@ -25,6 +25,7 @@ Name={display_name}
 Comment=KDE Plasma 6 Glass dynamic accent folders inheriting {parent}
 Inherits={parent},Fluent-orange,hicolor
 Example=folder
+FollowsColorScheme=true
 
 DisplayDepth=32
 LinkOverlay=link_overlay
