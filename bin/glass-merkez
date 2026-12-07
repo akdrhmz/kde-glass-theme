@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QProcess, QSize, Qt, QTimer
+from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
@@ -169,9 +169,9 @@ class ThemePreviewCard(QFrame):
         layout.setSpacing(8)
 
         self.preview_lbl = QLabel()
-        self.preview_lbl.setFixedHeight(104)
+        self.preview_lbl.setFixedHeight(96)
         self.preview_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview_lbl.setPixmap(self._render_preview(210, 100))
+        self.preview_lbl.setPixmap(self._render_preview(196, 92))
         layout.addWidget(self.preview_lbl)
 
         title_row = QHBoxLayout()
@@ -262,8 +262,11 @@ class GlassCenterWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Glass Tema Merkezi")
         self.setWindowIcon(QIcon.fromTheme("preferences-desktop-theme"))
-        self.resize(880, 630)
-        self.setMinimumSize(760, 540)
+        self.setMinimumSize(940, 600)
+        self.settings = QSettings("glass-theme", "glass-merkez")
+        saved_w = int(self.settings.value("window_width", 1040))
+        saved_h = int(self.settings.value("window_height", 680))
+        self.resize(max(940, saved_w), max(600, saved_h))
 
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
@@ -339,10 +342,10 @@ class GlassCenterWindow(QMainWindow):
 
         self.nav_buttons = []
         nav_items = [
-            ("preferences-desktop-theme", "Tema & Duvar Kağıdı"),
-            ("preferences-desktop-effects", "Buzlu Cam & Blur"),
+            ("preferences-desktop-theme", "Tema && Duvar Kağıdı"),
+            ("preferences-desktop-effects", "Buzlu Cam && Blur"),
             ("applications-all", "Uygulama Listesi"),
-            ("system-software-update", "Güncelleme & Bakım"),
+            ("system-software-update", "Güncelleme && Bakım"),
         ]
         for idx, (icon_name, label) in enumerate(nav_items):
             btn = QPushButton(label)
@@ -400,6 +403,7 @@ class GlassCenterWindow(QMainWindow):
         sa = QScrollArea()
         sa.setWidgetResizable(True)
         sa.setFrameShape(QFrame.Shape.NoFrame)
+        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         sa.setWidget(widget)
         return sa
 
@@ -617,7 +621,7 @@ class GlassCenterWindow(QMainWindow):
         tl.addWidget(self.gtk_blur_cb)
 
         save_row = QHBoxLayout()
-        save_btn = QPushButton("Bulanıklık & GTK Ayarlarını Uygula")
+        save_btn = QPushButton("Bulanıklık && GTK Ayarlarını Uygula")
         save_btn.setObjectName("PrimaryButton")
         save_btn.setIcon(QIcon.fromTheme("dialog-ok-apply"))
         save_btn.clicked.connect(self.apply_blur_tuning)
@@ -935,6 +939,9 @@ class GlassCenterWindow(QMainWindow):
                 border: 1px solid {border};
                 border-radius: 10px;
                 color: {muted};
+            }}
+            QPushButton {{
+                outline: none;
             }}
             QPushButton#NavButton {{
                 text-align: left;
@@ -1378,6 +1385,14 @@ class GlassCenterWindow(QMainWindow):
             "Açık bir pencereye tıkla...",
             after=on_picked,
         )
+
+
+    def closeEvent(self, event):
+        if not self.isMaximized():
+            self.settings.setValue("window_width", self.width())
+            self.settings.setValue("window_height", self.height())
+            self.settings.sync()
+        super().closeEvent(event)
 
 
 def main():
