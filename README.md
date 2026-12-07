@@ -42,12 +42,13 @@ cd kde-glass-theme
 Önizleme kartlarıyla birlikte **Esinti** ve **Fedora** temalarının yanında görünür ve tek tıkla Kvantum dahil tüm arayüzü değiştirir:
 - **Glass Koyu** (`org.kadir.glassdark.desktop`): Koyu buzlu cam alt panel + koyu buzlu cam uygulamalar (`kvantum-dark`, `GlassDark`, `Fluent-orange-dark`, `Bibata-Modern-Classic`)
 - **Glass Açık** (`org.kadir.glasslight.desktop`): İnci buzlu cam alt panel + açık buzlu cam uygulamalar (`kvantum`, `GlassLight`, `Fluent-orange-light`, `Bibata-Modern-Ice`)
-- **Glass Alacakaranlık** (`org.kadir.glasstwilight.desktop`): Windows tarzı **koyu buzlu cam alt panel + açık buzlu cam uygulamalar**
+- **Glass Alacakaranlık** (`org.kadir.glasstwilight.desktop`): Windows tarzı **koyu buzlu cam alt panel + açık buzlu cam uygulamalar** (dinamik `ColorScheme-Text` adaptif panel/tepsi simgeleri ve yüksek kontrastlı `GlassLight` Konsole şemasıyla)
 
 ### 2. Tek Parça Cam Pencere & Arayüz (`Aurorae` + `Kvantum` + `Konsole`)
-- **Yekpare Başlık + Pencere:** `Aurorae` (`GlassDark` `0.68` / `GlassLight` `0.76`) ve `Kvantum` (`GlassDark` / `Glass`) piksel piksel aynı ton ve şeffaflıkta, ayırıcı çizgisiz tek parça buzlu cam + dairesel pastel pencere düğmeleri.
-- **Buzlu Cam Sağ Tık Menüleri & Konsole:** Açılır menüler (`reduce_menu_opacity=38/28`) ve Konsole (`0.68/0.76`, `JetBrains Mono`) Dolphin ile birebir aynı cam yoğunluğundadır.
-- **KWin, KRunner & Kilit Ekranı:** `BlurStrength=13`, Alt+Tab `thumbnail_grid`, Spotlight tarzı ortalanmış KRunner ve kilit ekranı duvar kağıdı uyumu.
+- **Yekpare Başlık + Pencere:** `Aurorae` (`GlassDark` `0.68` / `GlassLight` `0.76`) ve `Kvantum` (`GlassDark` / `Glass` / `GlassLight`) piksel piksel aynı ton ve şeffaflıkta, ayırıcı çizgisiz tek parça buzlu cam + dairesel pastel pencere düğmeleri.
+- **Dinamik Uçtan Uca Vurgu Senkronu (`glass-simge-renk` & `glass-login-uygula`):** Seçili pastel vurgu rengi veya Bing duvar kağıdından çekilen renk; **Kvantum** (`.kvconfig` + `.svg`), **Plasma masaüstü teması (`glass-dark` / `glass-light`)**, dinamik **`Fluent-glass-*` klasör & Dolphin simgeleri**, **Logout/Onay ekranı**, **Açılış (Splash) ekranları**, **Kilit & Giriş ekranı (Plasma Login / SDDM)**, **Firefox `userChrome.css`** ve isteğe bağlı **Kurve ses görselleştirici çubuklarına** otomatik eşitlenir.
+- **Buzlu Cam Sağ Tık Menüleri & Konsole:** Açılır menüler (`reduce_menu_opacity=38/28`) ve Konsole (`0.68/0.84`, `JetBrains Mono`) Dolphin ile uyumlu cam yoğunluğunda ve açık modda yüksek okunabilirliktedir.
+- **KWin, KRunner & Kilit Ekranı:** `BlurStrength=15`, `NoiseStrength=3`, Alt+Tab `thumbnail_grid`, Spotlight tarzı ortalanmış KRunner ve kilit ekranı duvar kağıdı uyumu.
 
 ### 3. Panel & Masaüstü Widget'ları
 - **AppGrid Launcher (`dev.xarbit.appgrid.panel`):** Modern ızgara başlatıcı — Fedora'da resmi [`scujas/plasma-applet-appgrid`](https://github.com/xarbit/plasma6-applet-appgrid) COPR deposundan kurulur *(alternatif olarak `AndromedaLauncher` ve `Menu 11 Next` de pakete dahildir; başlatıcıya sağ tık → **Alternatifleri Göster** ile geçiş yapılabilir)*.
@@ -56,8 +57,8 @@ cd kde-glass-theme
   ~/Projeler/FancyTasksNG/tr-guncelle.sh --upstream --restart
   ```
 - **Canlı Ses Görselleştirici + Medya Kontrolcüsü + Ayrı Şarkı Sözü Penceresi (`luisbocanegra.audio.visualizer`):**
-  - Panelin solunda sıcak şeftali-pastel yuvarlatılmış çubuklarla canlı ses dalgası (`cava` + `qt6-qtwebsockets-devel`).
-  - Tıklayınca Edge, Firefox, Spotify, Haruna vb. tüm MPRIS oynatıcıların kapak, başlık, süre ve kontrollerini gösteren buzlu cam medya kartı.
+  - Panelin solunda sıcak şeftali-pastel gökkuşağı veya aktif vurgu rengiyle uyumlu yuvarlatılmış çubuklarla canlı ses dalgası (`cava` + `qt6-qtwebsockets-devel`; PipeWire `node.virtual=true` kuralı ile tepsideki sahte mikrofon uyarısı susturulur).
+  - Tıklayınca Edge, Firefox, Spotify, Haruna ve canlı radyo yayınları (`INT64_MAX` süre uyumlu) dahil tüm MPRIS oynatıcıların kapak, başlık, süre ve kontrollerini gösteren buzlu cam medya kartı.
   - İsteğe bağlı ücretsiz `lrclib.net` senkronize şarkı sözleri (100 ms akıcı kaydırma, `-0.5s / +0.5s` ince senkron, satıra tıklayıp sarma) ve **KWin Wayland Üstte Tut** destekli **buzlu cam ayrı masaüstü penceresi**.
 - **Sağ Üst Anurati Türkçe Saat (`org.kde.plasma.bettermodernclock`):** `Anurati` + `Poppins` fontlarıyla şeftali tonlarında gün ve tarih (`CUMARTESİ / 05 ARALIK 2026`), ekran çözünürlüğüne ve ölçeğine göre sağ üste dinamik yerleşir.
 
@@ -116,10 +117,10 @@ Ayrıntılı uygulama listesi için: [`extras/better-blur/README.md`](extras/bet
 ## Hızlı Tema Geçişi & Grafik Arayüz (**Glass Tema Merkezi**)
 
 Uygulama menüsünden (AppGrid / KRunner) **"Glass Tema Merkezi"** aratarak (veya `glass-merkez`) tüm ayarları grafik arayüzden yönetebilirsin:
-- **Tema & Duvar Kağıdı:** `Glass Koyu` / `Glass Açık` / `Alacakaranlık` önizleme kartlarıyla tek tıkla geçiş, duvar kağıdı seçici ve **Masaüstü + Kilit + Giriş Ekranı (Plasma Login / SDDM)** tek tuşla eşitleme; **6 pastel vurgu rengi + Bing Günün Resmi (`org.kde.potd`) dahil duvar kağıdından canlı renk, dinamik `Fluent Glass` klasör simgeleri ve kilit ekranı senkronu**; **Sağ üst Anurati saat boyutu/renk/gizleme**; **Otomatik Gündüz/Gece tema zamanlayıcısı**; **Sistem Tepsisi (Tray) hızlı menüsü (`glass-merkez --tray`)**.
+- **Tema & Duvar Kağıdı:** Canlı vurgu uyumlu `Glass Koyu` / `Glass Açık` / `Alacakaranlık` önizleme kartlarıyla tek tıkla geçiş, duvar kağıdı seçici ve **Masaüstü + Kilit + Giriş Ekranı (Plasma Login / SDDM)** tek tuşla eşitleme; **6 pastel vurgu rengi + Bing Günün Resmi (`org.kde.potd`) dahil duvar kağıdından canlı renk, dinamik `Fluent Glass` klasör & Dolphin simgeleri, Kurve çubuk vurgu eşitleme anahtarı ve kilit ekranı senkronu**; **Sağ üst Anurati saat boyutu/renk/gizleme**; **Otomatik Gündüz/Gece tema zamanlayıcısı**; **Sistem Tepsisi (Tray) hızlı menüsü (`glass-merkez --tray`)**.
 - **Buzlu Cam & Blur:** Canlı KWin / Better Blur DX / ABI durumu, tek tıkla kur/güncelle/kaldır, **Hafif / Dengeli / Yoğun Cam** hazır profilleri, **Kvantum + Aurorae eşzamanlı opaklık** dahil 3 gruplu hizalı kaydırıcılar (her satırda varsayılan değer ve tekil `↺` sıfırlama) ve **GTK3/GTK4 buzlu cam** aç/kapat anahtarı.
 - **Uygulama Listesi:** Listede olmayan bir GTK/Flatpak uygulamasına buzlu cam eklemek için **"Pencereye Tıklayıp Seç"** aracı.
-- **Güncelleme & Bakım:** KWin sürüm uyumsuzluğu veya GitHub'da yeni Glass Tema sürümü çıktığında üst uyarı bandı + masaüstü bildirimi (`glass-update-check.timer`, yeni sürüm başına tek bildirim), tek tıkla **KWin Eşitle / Kaynaktan Derle / Otomatik Derleme Hazırla** (`kwin-devel`), **GitHub'dan Güncelle**, **KDE Ayar Yedekleme**, **Standart KDE Breeze'e Güvenli Geri Dönüş** ve onaylı **Oturumu Kapat** seçenekleri.
+- **Güncelleme & Bakım:** KWin sürüm uyumsuzluğu veya GitHub'da yeni Glass Tema sürümü çıktığında üst uyarı bandı + masaüstü bildirimi (`glass-update-check.timer`, yeni sürüm başına tek bildirim), tek tıkla **KWin Eşitle / Kaynaktan Derle / Otomatik Derleme Hazırla** (`kwin-devel`), **GitHub'dan Güncelle**, **Kapat/Yeniden Başlat onay ekranı anahtarı (`confirmLogout`) + tek tık "Onay Ekranını Önizle"**, **KDE Ayar Yedekleme**, **Standart KDE Breeze'e Güvenli Geri Dönüş** ve onaylı **Oturumu Kapat** seçenekleri.
 
 Terminalden hızlı geçiş için:
 

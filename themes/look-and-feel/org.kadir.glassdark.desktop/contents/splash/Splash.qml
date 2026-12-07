@@ -137,7 +137,7 @@ Rectangle {
                     width: Kirigami.Units.gridUnit * 3.0
                     height: width
                     source: "start-here-kde-plasma"
-                    color: "#f5e6dc"
+                    color: "#f2f5f9"
                 }
             }
 
@@ -148,7 +148,7 @@ Rectangle {
                     topMargin: Kirigami.Units.gridUnit * 1.4
                 }
                 text: "PLASMA GLASS"
-                color: "#f2e7df"
+                color: "#eef2f7"
                 font.pointSize: Kirigami.Theme.defaultFont.pointSize + 2
                 font.weight: Font.DemiBold
                 font.letterSpacing: 4

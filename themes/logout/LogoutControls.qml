@@ -105,16 +105,17 @@ Item {
             }
             spacing: Kirigami.Units.largeSpacing
 
-            // Centered user avatar with single warm peach accent ring
+            // Centered user avatar with active accent ring
             Rectangle {
                 id: avatarRing
+                readonly property color ac: Kirigami.Theme.highlightColor
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: Kirigami.Units.gridUnit * 5.6
                 implicitHeight: Kirigami.Units.gridUnit * 5.6
                 radius: width / 2
-                color: Qt.rgba(229 / 255, 150 / 255, 106 / 255, 0.10)
+                color: Qt.rgba(ac.r, ac.g, ac.b, 0.10)
                 border.width: 2
-                border.color: Qt.rgba(229 / 255, 150 / 255, 106 / 255, 0.72)
+                border.color: Qt.rgba(ac.r, ac.g, ac.b, 0.72)
 
                 Image {
                     id: userPhoto
@@ -164,7 +165,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize + 1
-                    color: Qt.rgba(245 / 255, 216 / 255, 200 / 255, 0.95)
+                    color: Qt.lighter(Kirigami.Theme.highlightColor, 1.35)
                     text: {
                         if (!controls.hostRoot) return "";
                         switch (sdtype) {

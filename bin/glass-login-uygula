@@ -90,22 +90,50 @@ EXT="${WALLPAPER##*.}"
 DEST_DIR="/usr/share/wallpapers/GlassLogin"
 DEST_FILE="$DEST_DIR/wallpaper.$EXT"
 
+ICON_ACCENT_ENABLED=false
+if [[ -f "$HOME/.local/state/glass-theme/icon-accent.json" ]]; then
+    if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("enabled", False) else 1)' "$HOME/.local/state/glass-theme/icon-accent.json" 2>/dev/null; then
+        ICON_ACCENT_ENABLED=true
+    fi
+fi
+
+ACCENT_HEX=""
+if [[ -f "$HOME/.local/state/glass-theme/accent.json" ]]; then
+    ACCENT_KEY="dark"
+    case "$MODE" in
+        acik|açık|light) ACCENT_KEY="light" ;;
+    esac
+    ACCENT_HEX="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$HOME/.local/state/glass-theme/accent.json" "$ACCENT_KEY" 2>/dev/null || true)"
+fi
+
 case "$MODE" in
     acik|açık|light)
         COLOR_SCHEME="GlassLight"
         PLASMA_THEME="glass-light"
-        ICON_THEME="Fluent-orange-light"
+        if $ICON_ACCENT_ENABLED && [[ -d "$HOME/.local/share/icons/Fluent-glass-light" ]]; then
+            ICON_THEME="Fluent-glass-light"
+        else
+            ICON_THEME="Fluent-orange-light"
+        fi
         CURSOR_THEME="Bibata-Modern-Ice"
         WIDGET_STYLE="kvantum"
+        KVANTUM_THEME="GlassLight"
         BG_HEX="#f3f5f8"
+        [[ -n "$ACCENT_HEX" ]] || ACCENT_HEX="#d47a4a"
         ;;
     *)
         COLOR_SCHEME="GlassDark"
         PLASMA_THEME="glass-dark"
-        ICON_THEME="Fluent-orange-dark"
+        if $ICON_ACCENT_ENABLED && [[ -d "$HOME/.local/share/icons/Fluent-glass-dark" ]]; then
+            ICON_THEME="Fluent-glass-dark"
+        else
+            ICON_THEME="Fluent-orange-dark"
+        fi
         CURSOR_THEME="Bibata-Modern-Classic"
         WIDGET_STYLE="kvantum-dark"
+        KVANTUM_THEME="GlassDark"
         BG_HEX="#14181e"
+        [[ -n "$ACCENT_HEX" ]] || ACCENT_HEX="#e5966a"
         ;;
 esac
 
@@ -149,7 +177,7 @@ for s in "$HOME/.local/share/plasma/look-and-feel"/org.kadir.glass*.desktop/cont
 done
 
 USER_HOME="$HOME"
-export USER_HOME WALLPAPER DEST_DIR DEST_FILE COLOR_SCHEME PLASMA_THEME ICON_THEME CURSOR_THEME WIDGET_STYLE SHOW_CLOCK BG_HEX TARGET_PLASMALOGIN TARGET_SDDM
+export USER_HOME WALLPAPER DEST_DIR DEST_FILE COLOR_SCHEME PLASMA_THEME ICON_THEME CURSOR_THEME WIDGET_STYLE KVANTUM_THEME ACCENT_HEX SHOW_CLOCK BG_HEX TARGET_PLASMALOGIN TARGET_SDDM
 
 pkexec env \
     USER_HOME="$USER_HOME" \
@@ -161,6 +189,8 @@ pkexec env \
     ICON_THEME="$ICON_THEME" \
     CURSOR_THEME="$CURSOR_THEME" \
     WIDGET_STYLE="$WIDGET_STYLE" \
+    KVANTUM_THEME="$KVANTUM_THEME" \
+    ACCENT_HEX="$ACCENT_HEX" \
     SHOW_CLOCK="$SHOW_CLOCK" \
     BG_HEX="$BG_HEX" \
     TARGET_PLASMALOGIN="$TARGET_PLASMALOGIN" \
@@ -236,7 +266,56 @@ sync_greeter_user_config() {
     kwriteconfig6 --file "$ghome/.config/kdeglobals" --group Icons --key Theme "$ICON_THEME"
     kwriteconfig6 --file "$ghome/.config/kdeglobals" --group KDE --key widgetStyle "$WIDGET_STYLE"
 
-    printf "[General]\ntheme=Glass\n" > "$ghome/.config/Kvantum/kvantum.kvconfig"
+    # Sync active accent color into greeter kdeglobals so Plasma Login / SDDM follow live accent
+    if [[ -n "${ACCENT_HEX:-}" ]]; then
+        python3 - "$ghome/.config/kdeglobals" "$ACCENT_HEX" <<'PY'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+hx = sys.argv[2].lstrip("#")
+if len(hx) != 6 or not p.is_file():
+    sys.exit(0)
+r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+rgb = f"{r},{g},{b}"
+rgb_alt = f"{max(0, min(255, int(r * 0.84)))},{max(0, min(255, int(g * 0.84)))},{max(0, min(255, int(b * 0.84)))}"
+updates = {
+    "General": {"AccentColor": rgb},
+    "Colors:Selection": {"BackgroundNormal": rgb, "BackgroundAlternate": rgb_alt, "DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:Button": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
+    "Colors:Complementary": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:Header": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:Tooltip": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:View": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    "Colors:Window": {"DecorationFocus": rgb, "DecorationHover": rgb},
+}
+lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+out, cur, seen = [], None, set()
+def flush():
+    if cur in updates:
+        for k, v in updates[cur].items():
+            if k not in seen:
+                out.append(f"{k}={v}")
+for line in lines:
+    s = line.strip()
+    if s.startswith("[") and s.endswith("]"):
+        flush()
+        cur, seen = s[1:-1], set()
+        out.append(line)
+        continue
+    if cur in updates and "=" in line and not s.startswith("#"):
+        k = line.split("=", 1)[0].strip()
+        if k in updates[cur]:
+            out.append(f"{k}={updates[cur][k]}")
+            seen.add(k)
+            continue
+    out.append(line)
+flush()
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+    fi
+
+    printf "[General]\ntheme=%s\n" "${KVANTUM_THEME:-Glass}" > "$ghome/.config/Kvantum/kvantum.kvconfig"
 
     kwriteconfig6 --file "$ghome/.config/plasmarc" --group Theme --key name "$PLASMA_THEME"
     kwriteconfig6 --file "$ghome/.config/kcminputrc" --group Mouse --key cursorTheme "$CURSOR_THEME"

@@ -569,6 +569,83 @@ def recolor_kvantum(dark_hex: str, light_hex: str):
                 (tdir / ext).write_text(txt, encoding="utf-8")
 
 
+def _hex_to_rgb_csv(hx: str) -> str:
+    hx = hx.lstrip("#")
+    return f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+
+
+def _patch_kde_colors_file(path: Path, accent_hex: str):
+    """Updates accent/selection/focus/hover RGB values in a KDE colors file losslessly."""
+    if not path.is_file():
+        return
+    rgb = _hex_to_rgb_csv(accent_hex)
+    rgb_alt = _hex_to_rgb_csv(_shade_hex(accent_hex, 0.84))
+    updates_by_section = {
+        "General": {"AccentColor": rgb},
+        "Colors:Selection": {
+            "BackgroundNormal": rgb,
+            "BackgroundAlternate": rgb_alt,
+            "DecorationFocus": rgb,
+            "DecorationHover": rgb,
+        },
+        "Colors:Button": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
+        "Colors:Complementary": {"DecorationFocus": rgb, "DecorationHover": rgb},
+        "Colors:Header": {"DecorationFocus": rgb, "DecorationHover": rgb},
+        "Colors:Tooltip": {"DecorationFocus": rgb, "DecorationHover": rgb},
+        "Colors:View": {"DecorationFocus": rgb, "DecorationHover": rgb},
+        "Colors:Window": {"DecorationFocus": rgb, "DecorationHover": rgb},
+    }
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    out: list[str] = []
+    cur_sec: str | None = None
+    seen_keys: set[str] = set()
+
+    def _flush_missing():
+        if cur_sec in updates_by_section:
+            for k, v in updates_by_section[cur_sec].items():
+                if k not in seen_keys:
+                    out.append(f"{k}={v}")
+
+    for line in lines:
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            _flush_missing()
+            cur_sec = s[1:-1]
+            seen_keys = set()
+            out.append(line)
+            continue
+        if cur_sec in updates_by_section and "=" in line and not s.startswith("#"):
+            k = line.split("=", 1)[0].strip()
+            if k in updates_by_section[cur_sec]:
+                out.append(f"{k}={updates_by_section[cur_sec][k]}")
+                seen_keys.add(k)
+                continue
+        out.append(line)
+    _flush_missing()
+    new_txt = "\n".join(out) + "\n"
+    if new_txt != path.read_text(encoding="utf-8", errors="ignore"):
+        path.write_text(new_txt, encoding="utf-8")
+
+
+def recolor_plasma_and_schemes(dark_hex: str, light_hex: str):
+    """Syncs Plasma desktoptheme colors & color-schemes so Logout/Lock/Splash/Login follow live accent."""
+    targets = (
+        (HOME / ".local/share/plasma/desktoptheme/glass-dark/colors", dark_hex),
+        (HOME / ".local/share/plasma/desktoptheme/glass-light/colors", light_hex),
+        (HOME / ".local/share/color-schemes/GlassDark.colors", dark_hex),
+        (HOME / ".local/share/color-schemes/GlassLight.colors", light_hex),
+    )
+    for path, hx in targets:
+        _patch_kde_colors_file(path, hx)
+    cache_dir = HOME / ".cache"
+    if cache_dir.is_dir():
+        for cf in cache_dir.glob("plasma_theme_glass-*"):
+            try:
+                cf.unlink()
+            except OSError:
+                pass
+
+
 def recolor_firefox_chrome(dark_hex: str, light_hex: str):
     """Updates --glass-accent in all installed Firefox Glass userChrome.css profiles."""
     bases = (
@@ -701,9 +778,10 @@ def main():
         if idx + 2 < len(args):
             dk, lt = args[idx + 1], args[idx + 2]
         recolor_kvantum(dk, lt)
+        recolor_plasma_and_schemes(dk, lt)
         recolor_firefox_chrome(dk, lt)
         sync_kurve_visualizer(dk, lt)
-        print(f"Kvantum, Firefox ve Kurve vurgu rengi güncellendi: Dark={dk}, Light={lt}")
+        print(f"Kvantum, Plasma, Firefox ve Kurve vurgu rengi güncellendi: Dark={dk}, Light={lt}")
         return
 
     if "--renk" in args:
@@ -712,6 +790,7 @@ def main():
             dk, lt = args[idx + 1], args[idx + 2]
 
     recolor_kvantum(dk, lt)
+    recolor_plasma_and_schemes(dk, lt)
     recolor_firefox_chrome(dk, lt)
     sync_kurve_visualizer(dk, lt)
 

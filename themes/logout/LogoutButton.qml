@@ -65,12 +65,12 @@ PlasmaComponents3.AbstractButton {
             if (root.down) {
                 return root.destructive
                     ? Qt.rgba(218 / 255, 68 / 255, 83 / 255, 0.28)
-                    : Qt.rgba(229 / 255, 150 / 255, 106 / 255, 0.24);
+                    : Qt.rgba(root.accentTint.r, root.accentTint.g, root.accentTint.b, 0.24);
             }
             if (root.isHighlighted) {
                 return root.destructive
                     ? Qt.rgba(218 / 255, 68 / 255, 83 / 255, 0.18)
-                    : Qt.rgba(229 / 255, 150 / 255, 106 / 255, 0.15);
+                    : Qt.rgba(root.accentTint.r, root.accentTint.g, root.accentTint.b, 0.15);
             }
             return Qt.rgba(255 / 255, 255 / 255, 255 / 255, 0.05);
         }
@@ -79,7 +79,7 @@ PlasmaComponents3.AbstractButton {
             if (root.isHighlighted) {
                 return root.destructive
                     ? Qt.rgba(235 / 255, 95 / 255, 110 / 255, 0.78)
-                    : Qt.rgba(229 / 255, 150 / 255, 106 / 255, 0.78);
+                    : Qt.rgba(root.accentTint.r, root.accentTint.g, root.accentTint.b, 0.78);
             }
             return Qt.rgba(255 / 255, 255 / 255, 255 / 255, 0.12);
         }
