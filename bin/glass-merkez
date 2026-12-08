@@ -50,9 +50,26 @@ ACCENT_FILE = THEME_STATE_DIR / "accent.json"
 ICON_ACCENT_FILE = THEME_STATE_DIR / "icon-accent.json"
 SCHEDULE_FILE = THEME_STATE_DIR / "schedule.json"
 WALL_SYNC_FILE = THEME_STATE_DIR / "wallpaper-sync.json"
+BLUR_PREFS_FILE = THEME_STATE_DIR / "blur-prefs.json"
 TRAY_AUTOSTART_FILE = HOME / ".config/autostart/glass-merkez-tray.desktop"
 EXTRA_CLASSES_FILE = STATE_DIR / "extra-classes"
 DEFAULT_WALLPAPER = HOME / "Pictures/Wallpapers/hummingbird-lily-clean.jpg"
+
+BROWSER_WINDOW_CLASSES = (
+    "org.mozilla.firefox",
+    "org.mozilla.firefox-beta",
+    "firefox",
+    "firefox-beta",
+    "firefox-developer-edition",
+    "firefox-nightly",
+    "firefox-esr",
+    "microsoft-edge-beta",
+    "microsoft-edge",
+)
+BROWSER_WMCLASS_REGEX = (
+    r"^(org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
+    r"firefox-developer-edition|firefox-nightly|firefox-esr|microsoft-edge-beta|microsoft-edge)$"
+)
 
 ACCENT_PRESETS = [
     ("Şeftali", "#e5966a", "#d47a4a"),
@@ -240,7 +257,8 @@ def write_accent_everywhere(dark_hex: str, light_hex: str, mode: str):
         gtkdir = HOME / ".config" / folder
         if gtkdir.is_dir():
             (gtkdir / "glass-accent.css").write_text(body, encoding="utf-8")
-    set_gtk_blur_enabled(is_gtk_blur_enabled())
+    g3, g4 = read_gtk_blur_prefs()
+    set_gtk_blur_state(g3, g4)
 
 
 def extract_accent_from_wallpaper(image_path: str) -> tuple[str, str] | None:
@@ -295,17 +313,39 @@ def write_kvantum_opacity(mode: str, opacity_pct: int):
         svg_path.write_text(svg_txt, encoding="utf-8")
 
 
-def is_gtk_blur_enabled():
-    css = HOME / ".config/gtk-3.0/gtk.css"
+def _is_folder_blur_enabled(folder: str) -> bool:
+    css = HOME / ".config" / folder / "gtk.css"
     if not css.is_file():
         return False
     return "-blur.css" in css.read_text(encoding="utf-8", errors="ignore")
 
 
-def set_gtk_blur_enabled(enabled: bool):
+def read_gtk_blur_prefs() -> tuple[bool, bool]:
+    """Returns (gtk3_blur, gtk4_blur) from blur-prefs.json or live gtk.css fallback."""
+    if BLUR_PREFS_FILE.is_file():
+        try:
+            d = json.loads(BLUR_PREFS_FILE.read_text(encoding="utf-8"))
+            return bool(d.get("gtk3_blur", False)), bool(d.get("gtk4_blur", True))
+        except Exception:
+            pass
+    return _is_folder_blur_enabled("gtk-3.0"), _is_folder_blur_enabled("gtk-4.0")
+
+
+def write_gtk_blur_prefs(gtk3_blur: bool, gtk4_blur: bool):
+    THEME_STATE_DIR.mkdir(parents=True, exist_ok=True)
+    BLUR_PREFS_FILE.write_text(
+        json.dumps({"gtk3_blur": bool(gtk3_blur), "gtk4_blur": bool(gtk4_blur)}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def set_gtk_blur_state(gtk3_blur: bool, gtk4_blur: bool, save: bool = True):
+    if save:
+        write_gtk_blur_prefs(gtk3_blur, gtk4_blur)
     mode = detect_active_mode()
     variant = "glass-dark" if mode == "koyu" else "glass-light"
-    for folder in ("gtk-3.0", "gtk-4.0"):
+    bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
+    for folder, enabled in (("gtk-3.0", gtk3_blur and bbdx), ("gtk-4.0", gtk4_blur and bbdx)):
         gtkdir = HOME / ".config" / folder
         css_path = gtkdir / "gtk.css"
         variant_file = gtkdir / f"{variant}.css"
@@ -329,6 +369,77 @@ def set_gtk_blur_enabled(enabled: bool):
             block.append("@import 'glass-accent.css';")
         block.append("/* GLASS-THEME-END */")
         css_path.write_text("\n".join(lines) + "\n" + "\n".join(block) + "\n", encoding="utf-8")
+
+
+def sync_firefox_userchrome(translucent: bool) -> bool:
+    """Deploys opaque or glass-toolbar userChrome.css (always with opaque menus/popups)
+    to all Firefox profiles and preserves the active dynamic accent color."""
+    script_repo = Path(__file__).resolve().parent.parent
+    repo_hint = None
+    rp_file = THEME_STATE_DIR / "repo-path"
+    if rp_file.is_file():
+        cand = Path(rp_file.read_text(encoding="utf-8", errors="ignore").strip())
+        if cand.is_dir():
+            repo_hint = cand
+
+    if translucent:
+        candidates = [
+            HOME / ".local/share/glass-blur/firefox-glass-userChrome.css",
+            script_repo / "extras/better-blur/firefox-glass-userChrome.css",
+        ]
+        if repo_hint:
+            candidates.append(repo_hint / "extras/better-blur/firefox-glass-userChrome.css")
+    else:
+        candidates = [
+            HOME / ".local/share/glass-blur/firefox-opaque-userChrome.css",
+            script_repo / "browsers/firefox/userChrome.css",
+        ]
+        if repo_hint:
+            candidates.append(repo_hint / "browsers/firefox/userChrome.css")
+
+    src = next((p for p in candidates if p.is_file()), None)
+    if not src:
+        return False
+
+    txt = src.read_text(encoding="utf-8", errors="ignore")
+    dark_hex, light_hex = read_accent_pair()
+    idx = 0
+
+    def _repl(m):
+        nonlocal idx
+        idx += 1
+        return f"{m.group(1)}{light_hex if idx == 1 else dark_hex};"
+
+    txt = re.sub(r"(--glass-accent\s*:\s*)#[0-9a-fA-F]{3,8}\s*;", _repl, txt)
+
+    changed = False
+    seen = set()
+    for base in (
+        HOME / ".mozilla/firefox",
+        HOME / ".config/mozilla/firefox",
+        HOME / ".var/app/org.mozilla.firefox/.mozilla/firefox",
+    ):
+        if not base.is_dir():
+            continue
+        for pat in ("*.default-release", "*.default", "*.default-beta", "*.dev-edition-default"):
+            for prof in base.glob(pat):
+                if not prof.is_dir():
+                    continue
+                try:
+                    real = prof.resolve()
+                except Exception:
+                    real = prof
+                if real in seen:
+                    continue
+                seen.add(real)
+                chrome_dir = real / "chrome"
+                chrome_dir.mkdir(parents=True, exist_ok=True)
+                dst = chrome_dir / "userChrome.css"
+                old = dst.read_text(encoding="utf-8", errors="ignore") if dst.is_file() else ""
+                if old != txt:
+                    dst.write_text(txt, encoding="utf-8")
+                    changed = True
+    return changed
 
 
 class ThemePreviewCard(QFrame):
@@ -1053,16 +1164,27 @@ class GlassCenterWindow(QMainWindow):
         self.sys_opa_inact_slider = add_slider(g2, 1, "sys_inact", "Sistem Uygulamaları — Pasif", 60, 96, 74, is_pct=True)
         self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Tarayıcılar (Firefox/Edge) — Aktif", 75, 100, 94, is_pct=True)
         self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Tarayıcılar (Firefox/Edge) — Pasif", 70, 100, 88, is_pct=True)
+        brw_hint = QLabel(
+            "Not: %100 yapıldığında tarayıcı şeffaflığı ve cam araç çubuğu tamamen kapanır; sağ tık ve eklenti menüleri her modda opak kalır."
+        )
+        brw_hint.setWordWrap(True)
+        brw_hint.setObjectName("MutedText")
+        tl.addWidget(brw_hint)
 
         # Group 3: Kvantum & GTK
         add_group_header("Kvantum & GTK Uygulamaları")
         g3 = create_aligned_grid()
         self.kv_opa_slider = add_slider(g3, 0, "kvantum", "Kvantum (Dolphin, Kate vb.)", 50, 95, 68, is_pct=True)
 
-        self.gtk_blur_cb = QCheckBox(
-            "GTK3 && GTK4/Libadwaita uygulamalarında yarı saydam buzlu camı aç (yalnızca arka plan, yazılar net)"
+        self.gtk4_blur_cb = QCheckBox(
+            "GTK4 / Libadwaita cam bulanıklığı (Nautilus, Flatseal, modern GNOME/Flatpak — Firefox'tan bağımsız)"
         )
-        tl.addWidget(self.gtk_blur_cb)
+        tl.addWidget(self.gtk4_blur_cb)
+
+        self.gtk3_blur_cb = QCheckBox(
+            "GTK3 cam bulanıklığı (GIMP, Pavucontrol vb. eski GTK3 uygulamaları — menüler opak kalır)"
+        )
+        tl.addWidget(self.gtk3_blur_cb)
 
         save_row = QHBoxLayout()
         save_btn = QPushButton("Bulanıklık && Cam Ayarlarını Uygula")
@@ -1665,7 +1787,9 @@ class GlassCenterWindow(QMainWindow):
         self.kv_opa_slider.setValue(read_kvantum_opacity(mode))
         for m in self._slider_rows.values():
             m["rst_btn"].setEnabled(m["slider"].value() != m["default"])
-        self.gtk_blur_cb.setChecked(is_gtk_blur_enabled())
+        g3_on, g4_on = read_gtk_blur_prefs()
+        self.gtk3_blur_cb.setChecked(g3_on)
+        self.gtk4_blur_cb.setChecked(g4_on)
 
         # Parse glass-blur durum
         blur_tool = find_tool("glass-blur")
@@ -2422,9 +2546,58 @@ class GlassCenterWindow(QMainWindow):
         kwrite("kwinrulesrc", "glass-blur-apps", "opacityinactive", opa_inact)
         kwrite("kwinrulesrc", "glass-blur-browsers", "opacityactive", brw_act)
         kwrite("kwinrulesrc", "glass-blur-browsers", "opacityinactive", brw_inact)
+        kwrite("kwinrulesrc", "glass-blur-browsers", "opacityactiverule", 2)
+        kwrite("kwinrulesrc", "glass-blur-browsers", "opacityinactiverule", 2)
+        kwrite("kwinrulesrc", "glass-blur-browsers", "types", 1)
+        kwrite("kwinrulesrc", "glass-blur-browsers", "wmclass", BROWSER_WMCLASS_REGEX)
+        kwrite("kwinrulesrc", "glass-blur-browsers", "wmclassmatch", 3)
         write_kvantum_opacity(mode, kv_opa)
-        set_gtk_blur_enabled(self.gtk_blur_cb.isChecked())
+        set_gtk_blur_state(self.gtk3_blur_cb.isChecked(), self.gtk4_blur_cb.isChecked())
         bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
+        browser_glass_on = (brw_act < 100) or (brw_inact < 100)
+        if bbdx:
+            # Ensure stock KWin blur is never loaded alongside Better Blur DX.
+            # If stock blur was loaded, unloading it strips KWin's Wayland blur capability,
+            # so better_blur_dx must be bounced to re-register ExtBackgroundEffectManagerV1.
+            kwrite("kwinrc", "Plugins", "blurEnabled", "false")
+            try:
+                active_effs = subprocess.check_output(
+                    ["busctl", "--user", "get-property", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "activeEffects"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                )
+            except Exception:
+                active_effs = ""
+            if '"blur"' in active_effs:
+                subprocess.run(
+                    ["busctl", "--user", "call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "unloadEffect", "s", "blur"],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                subprocess.run(
+                    ["busctl", "--user", "call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "unloadEffect", "s", "better_blur_dx"],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                subprocess.run(
+                    ["busctl", "--user", "call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "loadEffect", "s", "better_blur_dx"],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            raw_cls = kread("kwinrc", "Effect-better-blur-dx", "WindowClasses", "")
+            cur_classes = [c.strip() for c in raw_cls.replace("\\n", "\n").splitlines() if c.strip()]
+            browser_set = set(BROWSER_WINDOW_CLASSES)
+            if browser_glass_on:
+                for bcls in BROWSER_WINDOW_CLASSES:
+                    if bcls not in cur_classes:
+                        cur_classes.append(bcls)
+            else:
+                cur_classes = [c for c in cur_classes if c not in browser_set]
+            kwrite("kwinrc", "Effect-better-blur-dx", "WindowClasses", "\n".join(cur_classes))
+        ff_changed = sync_firefox_userchrome(translucent=(bbdx and browser_glass_on))
         eff = "better_blur_dx" if bbdx else "blur"
         subprocess.run(
             ["busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure"],
@@ -2434,9 +2607,10 @@ class GlassCenterWindow(QMainWindow):
             ["busctl", "--user", "call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "reconfigureEffect", "s", eff],
             check=False,
         )
+        ff_note = " • Firefox CSS güncellendi (etki için Firefox'u yeniden başlat)" if ff_changed else ""
         self.status_lbl.setText(
             f"Uygulandı: Blur={bval}/{nval}, Sistem=%{opa_act}/%{opa_inact}, "
-            f"Tarayıcı=%{brw_act}/%{brw_inact}, Kvantum=%{kv_opa}"
+            f"Tarayıcı=%{brw_act}/%{brw_inact}, Kvantum=%{kv_opa}{ff_note}"
         )
         self.refresh_state()
 
@@ -2456,10 +2630,12 @@ class GlassCenterWindow(QMainWindow):
         self.brw_opa_act_slider.setValue(ba)
         self.brw_opa_inact_slider.setValue(bi)
         self.kv_opa_slider.setValue(kv)
-        self.gtk_blur_cb.setChecked(True)
+        self.gtk4_blur_cb.setChecked(True)
         self.apply_blur_tuning()
 
     def reset_blur_defaults(self):
+        self.gtk3_blur_cb.setChecked(False)
+        self.gtk4_blur_cb.setChecked(True)
         self.apply_glass_preset("dengeli")
 
     def confirm_remove_blur(self):

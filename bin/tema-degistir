@@ -180,18 +180,32 @@ PY
 done
 
 BLUR_DX_ACTIVE="$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)"
+BLUR_PREFS_FILE="$HOME/.local/state/glass-theme/blur-prefs.json"
 for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
     css="$gtkdir/gtk.css"
     variant_file="$gtkdir/${GTK_GLASS_VARIANT}.css"
     blur_file="$gtkdir/${GTK_GLASS_VARIANT}-blur.css"
     [[ -f "$variant_file" ]] || continue
-    python3 - "$css" "$GTK_GLASS_VARIANT" "$BLUR_DX_ACTIVE" "$blur_file" <<'PY'
-import os, re, sys
-css_path, variant, blur_active, blur_file = sys.argv[1:5]
+    toolkit_key="gtk3_blur"
+    [[ "$gtkdir" == *"gtk-4.0" ]] && toolkit_key="gtk4_blur"
+    python3 - "$css" "$GTK_GLASS_VARIANT" "$BLUR_DX_ACTIVE" "$blur_file" "$BLUR_PREFS_FILE" "$toolkit_key" <<'PY'
+import json, os, re, sys
+css_path, variant, blur_active, blur_file, prefs_path, toolkit_key = sys.argv[1:7]
 content = ""
 if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8") as f:
         content = f.read()
+
+want_blur = False
+if blur_active.lower() == "true":
+    if os.path.exists(prefs_path):
+        try:
+            prefs = json.load(open(prefs_path, encoding="utf-8"))
+            want_blur = bool(prefs.get(toolkit_key, toolkit_key == "gtk4_blur"))
+        except Exception:
+            want_blur = (toolkit_key == "gtk4_blur")
+    else:
+        want_blur = ("-blur.css" in content) if content else (toolkit_key == "gtk4_blur")
 
 content = re.sub(r"\n?/\* GLASS-THEME-START \*/.*?/\* GLASS-THEME-END \*/\n?", "\n", content, flags=re.S)
 lines = [l for l in content.splitlines() if l.strip()]
@@ -203,7 +217,7 @@ block = [
     "/* GLASS-THEME-START */",
     f"@import '{variant}.css';",
 ]
-if blur_active.lower() == "true" and os.path.exists(blur_file):
+if want_blur and os.path.exists(blur_file):
     block.append(f"@import '{variant}-blur.css';")
 accent_css = os.path.join(os.path.dirname(css_path), "glass-accent.css")
 if os.path.exists(accent_css):

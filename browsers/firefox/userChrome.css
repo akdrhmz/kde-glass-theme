@@ -4,6 +4,9 @@
 :root {
   --glass-bg: #f3f5f8;
   --glass-surface: #e8ecf2;
+  --glass-popup-bg: #f3f5f8;
+  --glass-popup-fg: #1d232b;
+  --glass-popup-border: rgba(29, 35, 43, 0.14);
   --glass-tab-active: #ffffff;
   --glass-fg: #1d232b;
   --glass-accent: #d47a4a;
@@ -14,11 +17,27 @@
   :root {
     --glass-bg: #14181e;
     --glass-surface: #1b2029;
+    --glass-popup-bg: #1b2029;
+    --glass-popup-fg: #eef2f6;
+    --glass-popup-border: rgba(255, 255, 255, 0.12);
     --glass-tab-active: #232934;
     --glass-fg: #eef2f6;
     --glass-accent: #e5966a;
     --glass-border: rgba(255, 255, 255, 0.07);
   }
+}
+
+/* Respect dark/light Firefox add-on themes (e.g. Biscuit in Twilight mode) */
+:root[lwt-popup="dark"] {
+  --glass-popup-bg: #1b2029;
+  --glass-popup-fg: #eef2f6;
+  --glass-popup-border: rgba(255, 255, 255, 0.12);
+}
+
+:root[lwt-popup="light"] {
+  --glass-popup-bg: #f3f5f8;
+  --glass-popup-fg: #1d232b;
+  --glass-popup-border: rgba(29, 35, 43, 0.14);
 }
 
 #navigator-toolbox {
@@ -56,9 +75,28 @@
   box-shadow: 0 0 0 1px var(--glass-accent) !important;
 }
 
-menupopup {
-  --panel-background: var(--glass-surface) !important;
-  --panel-color: var(--glass-fg) !important;
+/* Keep all context menus, panels & extension popups 100% opaque on Wayland */
+menupopup,
+panel:not(#autoscroller),
+tooltip {
+  --panel-background-color: var(--glass-popup-bg) !important;
+  --panel-background: var(--glass-popup-bg) !important;
+  --arrowpanel-background: var(--glass-popup-bg) !important;
+  --panel-text-color: var(--glass-popup-fg) !important;
+  --panel-color: var(--glass-popup-fg) !important;
+  --arrowpanel-color: var(--glass-popup-fg) !important;
   --panel-border-radius: 10px !important;
-  --panel-border-color: var(--glass-border) !important;
+  --panel-border-color: var(--glass-popup-border) !important;
+  --arrowpanel-border-color: var(--glass-popup-border) !important;
+}
+
+menupopup::part(content),
+panel:not(#autoscroller)::part(content) {
+  background-color: var(--glass-popup-bg) !important;
+  color: var(--glass-popup-fg) !important;
+}
+
+.webextension-popup-stack,
+.webextension-popup-browser {
+  background-color: var(--glass-popup-bg) !important;
 }

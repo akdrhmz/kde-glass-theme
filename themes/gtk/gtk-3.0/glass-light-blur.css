@@ -34,16 +34,16 @@ stacksidebar list {
 
 treeview.view,
 .view,
-textview text,
 list,
 notebook > stack {
     background-color: rgba(248, 250, 252, 0.54);
 }
 
+/* Keep menus & popovers opaque so Wayland xdg_popups and Firefox Menu/Field colors never turn raw transparent */
 menu,
 .menu,
 .context-menu,
 popover,
 popover.background {
-    background-color: rgba(245, 247, 250, 0.86);
+    background-color: #f5f7fa;
 }

@@ -26,11 +26,15 @@ done
 cp -a "$HOME/.local/share/konsole"/Glass*.{profile,colorscheme} "$REPO_DIR/themes/konsole/"
 if [[ -d "$HOME/.config/gtk-3.0" ]]; then
     mkdir -p "$REPO_DIR/themes/gtk/gtk-3.0"
-    cp -a "$HOME/.config/gtk-3.0"/glass-*.css "$REPO_DIR/themes/gtk/gtk-3.0/" 2>/dev/null || true
+    for f in glass-dark.css glass-light.css glass-dark-blur.css glass-light-blur.css; do
+        [[ -f "$HOME/.config/gtk-3.0/$f" ]] && cp -a "$HOME/.config/gtk-3.0/$f" "$REPO_DIR/themes/gtk/gtk-3.0/"
+    done
 fi
 if [[ -d "$HOME/.config/gtk-4.0" ]]; then
     mkdir -p "$REPO_DIR/themes/gtk/gtk-4.0"
-    cp -a "$HOME/.config/gtk-4.0"/glass-*.css "$REPO_DIR/themes/gtk/gtk-4.0/" 2>/dev/null || true
+    for f in glass-dark.css glass-light.css glass-dark-blur.css glass-light-blur.css; do
+        [[ -f "$HOME/.config/gtk-4.0/$f" ]] && cp -a "$HOME/.config/gtk-4.0/$f" "$REPO_DIR/themes/gtk/gtk-4.0/"
+    done
 fi
 rm -rf "$REPO_DIR/plasmoids/luisbocanegra.audio.visualizer"
 cp -a "$HOME/.local/share/plasma/plasmoids/luisbocanegra.audio.visualizer" "$REPO_DIR/plasmoids/"

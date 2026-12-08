@@ -113,6 +113,9 @@ fi
 if [[ -f "$REPO_DIR/bin/glass-simge-renk" ]]; then
     install -m 755 "$REPO_DIR/bin/glass-simge-renk" "$HOME/.local/bin/glass-simge-renk"
 fi
+if [[ -f "$REPO_DIR/extras/better-blur/glass-blur" ]]; then
+    install -m 755 "$REPO_DIR/extras/better-blur/glass-blur" "$HOME/.local/bin/glass-blur"
+fi
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$HOME/.local/share/applications/tema-degistir.desktop"
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/glass-merkez.desktop" > "$HOME/.local/share/applications/glass-merkez.desktop"
 
@@ -143,19 +146,60 @@ if [[ -d "$REPO_DIR/extras/login-sync" ]]; then
 fi
 
 echo "==> 4/8 Firefox & Edge tema uyumu kuruluyor..."
+mkdir -p "$HOME/.local/share/glass-blur"
+cp -a "$REPO_DIR/browsers/firefox/userChrome.css" "$HOME/.local/share/glass-blur/firefox-opaque-userChrome.css"
+if [[ -f "$REPO_DIR/extras/better-blur/firefox-glass-userChrome.css" ]]; then
+    cp -a "$REPO_DIR/extras/better-blur/firefox-glass-userChrome.css" "$HOME/.local/share/glass-blur/firefox-glass-userChrome.css"
+fi
+FF_CSS_SRC="$REPO_DIR/browsers/firefox/userChrome.css"
+if [[ "$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)" == "true" ]]; then
+    BRW_ACT="$(kreadconfig6 --file kwinrulesrc --group glass-blur-browsers --key opacityactive 2>/dev/null || echo 100)"
+    BRW_INACT="$(kreadconfig6 --file kwinrulesrc --group glass-blur-browsers --key opacityinactive 2>/dev/null || echo 100)"
+    if [[ -n "$BRW_ACT" && -n "$BRW_INACT" ]] && (( BRW_ACT < 100 || BRW_INACT < 100 )) && [[ -f "$REPO_DIR/extras/better-blur/firefox-glass-userChrome.css" ]]; then
+        FF_CSS_SRC="$REPO_DIR/extras/better-blur/firefox-glass-userChrome.css"
+    fi
+fi
 declare -A SEEN_FF_PROFS=()
 for ff_base in "$HOME/.mozilla/firefox" "$HOME/.config/mozilla/firefox" "$HOME/.var/app/org.mozilla.firefox/.mozilla/firefox"; do
     [[ -d "$ff_base" ]] || continue
-    for prof in "$ff_base"/*.default-release "$ff_base"/*.default; do
+    for prof in "$ff_base"/*.default-release "$ff_base"/*.default "$ff_base"/*.default-beta "$ff_base"/*.dev-edition-default; do
         [[ -d "$prof" ]] || continue
         real_prof="$(realpath "$prof" 2>/dev/null || echo "$prof")"
         [[ -n "${SEEN_FF_PROFS[$real_prof]:-}" ]] && continue
         SEEN_FF_PROFS["$real_prof"]=1
         mkdir -p "$real_prof/chrome"
-        cp -a "$REPO_DIR/browsers/firefox/userChrome.css" "$real_prof/chrome/userChrome.css"
+        cp -a "$FF_CSS_SRC" "$real_prof/chrome/userChrome.css"
         cp -a "$REPO_DIR/browsers/firefox/user.js" "$real_prof/user.js"
     done
 done
+if [[ -f "$HOME/.local/state/glass-theme/accent.json" && -x "$HOME/.local/bin/glass-simge-renk" ]]; then
+    python3 - "$HOME/.local/state/glass-theme/accent.json" <<'PY' 2>/dev/null || true
+import json, re, sys
+from pathlib import Path
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+dk, lt = d.get("dark", ""), d.get("light", "")
+if dk.startswith("#") and lt.startswith("#"):
+    home = Path.home()
+    seen = set()
+    for base in (home / ".mozilla/firefox", home / ".config/mozilla/firefox", home / ".var/app/org.mozilla.firefox/.mozilla/firefox"):
+        if not base.is_dir():
+            continue
+        for css in base.glob("*/chrome/userChrome.css"):
+            real = css.resolve()
+            if real in seen or not css.is_file():
+                continue
+            seen.add(real)
+            txt = css.read_text(encoding="utf-8", errors="ignore")
+            idx = 0
+            def repl(m):
+                global idx
+                idx += 1
+                return f"{m.group(1)}{lt if idx == 1 else dk};"
+            new_txt = re.sub(r"(--glass-accent\s*:\s*)#[0-9a-fA-F]{3,8}\s*;", repl, txt)
+            if new_txt != txt:
+                css.write_text(new_txt, encoding="utf-8")
+PY
+fi
 if command -v microsoft-edge-beta >/dev/null 2>&1; then
     cp -a "$REPO_DIR/browsers/edge/microsoft-edge-beta.desktop" "$HOME/.local/share/applications/microsoft-edge-beta.desktop"
 fi
@@ -163,7 +207,11 @@ fi
 echo "==> 5/8 KWin (Blur, Alt+Tab, Şarkı Sözleri Üstte Tut), KRunner ve Kilit Ekranı ayarlanıyor..."
 kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 15
 kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 3
-kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
+if [[ "$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)" == "true" ]]; then
+    kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled false
+else
+    kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
+fi
 kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
 kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_translucencyEnabled true
 kwriteconfig6 --file kwinrc --group TabBox --key LayoutName "thumbnail_grid"

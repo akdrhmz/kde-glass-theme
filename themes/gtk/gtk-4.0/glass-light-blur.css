@@ -11,7 +11,7 @@
 @define-color secondary_sidebar_bg_color rgba(238, 241, 246, 0.58);
 @define-color card_bg_color rgba(255, 255, 255, 0.62);
 @define-color dialog_bg_color rgba(243, 245, 248, 0.88);
-@define-color popover_bg_color rgba(245, 247, 250, 0.86);
+@define-color popover_bg_color #f5f7fa;
 
 :root {
     --window-bg-color: rgba(243, 245, 248, 0.80);
@@ -22,7 +22,7 @@
     --sidebar-backdrop-color: rgba(234, 238, 243, 0.72);
     --card-bg-color: rgba(255, 255, 255, 0.62);
     --dialog-bg-color: rgba(243, 245, 248, 0.88);
-    --popover-bg-color: rgba(245, 247, 250, 0.86);
+    --popover-bg-color: #f5f7fa;
 }
 
 /* Remove outer CSD drop shadow so KWin blur aligns cleanly to the window edge */
