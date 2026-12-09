@@ -280,6 +280,56 @@ def build_adaptive_twilight_icons(dst_root: Path) -> list[str]:
     return added_dirs
 
 
+def link_parent_panel_and_symbolic_icons(dst_root: Path, parent: str) -> list[str]:
+    """Symlinks parent theme's panel & symbolic directories into Fluent-glass-dark/light
+    so KIconLoader finds exact panel/status icons (e.g. network-wireless-*,
+    network-bluetooth-*) before prefix-falling back to scalable/places/network.svg."""
+    parent_root = None
+    for base in (ICONS_DIR, Path("/usr/share/icons")):
+        cand = base / parent
+        if cand.is_dir():
+            parent_root = cand
+            break
+    if parent_root is None:
+        return []
+
+    added_dirs: list[str] = []
+    for rel in TWILIGHT_ADAPTIVE_DIRS:
+        src_dir = parent_root / rel
+        if not src_dir.is_dir():
+            continue
+        dst_dir = dst_root / rel
+        dst_dir.parent.mkdir(parents=True, exist_ok=True)
+        if dst_dir.is_symlink():
+            dst_dir.unlink()
+        elif dst_dir.exists():
+            shutil.rmtree(dst_dir)
+
+        target = (
+            os.path.relpath(src_dir, dst_dir.parent)
+            if parent_root.parent == dst_root.parent
+            else str(src_dir)
+        )
+        dst_dir.symlink_to(target)
+        added_dirs.append(rel)
+
+        if rel.endswith("/panel"):
+            size = rel.split("/")[0]
+            for scale in ("@2x", "@3x"):
+                sdir = dst_root / f"{size}{scale}"
+                sdir.mkdir(parents=True, exist_ok=True)
+                slink = sdir / "panel"
+                if slink.exists() or slink.is_symlink():
+                    if slink.is_dir() and not slink.is_symlink():
+                        shutil.rmtree(slink)
+                    else:
+                        slink.unlink()
+                slink.symlink_to(f"../{size}/panel")
+                added_dirs.append(f"{size}{scale}/panel")
+
+    return added_dirs
+
+
 def read_accents() -> tuple[str, str]:
     if ACCENT_FILE.is_file():
         try:
@@ -393,9 +443,11 @@ def build_variant(
     extra_sections = ""
     if dark_panel_symbolic:
         added_dirs = build_adaptive_twilight_icons(dst_root)
-        if added_dirs:
-            dirs += "," + ",".join(added_dirs)
-            extra_sections = TWILIGHT_ADAPTIVE_SECTIONS
+    else:
+        added_dirs = link_parent_panel_and_symbolic_icons(dst_root, parent)
+    if added_dirs:
+        dirs += "," + ",".join(added_dirs)
+        extra_sections = TWILIGHT_ADAPTIVE_SECTIONS
 
     (dst_root / "index.theme").write_text(
         INDEX_TEMPLATE.format(
