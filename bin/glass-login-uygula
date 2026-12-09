@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 WALLPAPER=""
 MODE="koyu"
 SHOW_CLOCK="true"
@@ -73,13 +75,13 @@ fi
 
 if [[ "$ACTION" == "install-auto-sync" ]]; then
     SRC_DIR=""
-    REPO_PATH_FILE="$HOME/.local/state/glass-theme/repo-path"
+    REPO_PATH_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme/repo-path"
     if [[ -f "$REPO_PATH_FILE" ]]; then
         CAND="$(cat "$REPO_PATH_FILE" 2>/dev/null || true)/extras/login-sync"
         [[ -f "$CAND/glass-login-sync" ]] && SRC_DIR="$CAND"
     fi
-    if [[ -z "$SRC_DIR" && -f "$HOME/.local/share/glass-theme/login-sync/glass-login-sync" ]]; then
-        SRC_DIR="$HOME/.local/share/glass-theme/login-sync"
+    if [[ -z "$SRC_DIR" && -f "$DATA_HOME/glass-theme/login-sync/glass-login-sync" ]]; then
+        SRC_DIR="$DATA_HOME/glass-theme/login-sync"
     fi
     if [[ -z "$SRC_DIR" ]]; then
         SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -105,7 +107,53 @@ if [[ "$ACTION" == "install-auto-sync" ]]; then
     exit 0
 fi
 
-# Auto-detect active desktop wallpaper (supports org.kde.potd Bing/APOD & org.kde.image)
+# Auto-detect active display manager (plasmalogin vs SDDM)
+# Yalnız systemd'nin etkin display-manager bilgisi esas alınır; kurulu komut tahmini yapılmaz.
+active_dm_name() {
+    local unit
+    systemctl is-active --quiet display-manager.service || return 1
+    unit="$(systemctl show --property=Id --value display-manager.service)" || return 1
+    printf '%s' "${unit%.service}"
+}
+
+ACTIVE_DM="$(active_dm_name || true)"
+TARGET_PLASMALOGIN=false
+TARGET_SDDM=false
+case "$DM_TARGET" in
+    plasmalogin|sddm)
+        if [[ "$ACTIVE_DM" != "$DM_TARGET" ]]; then
+            if [[ -z "$ACTIVE_DM" ]]; then
+                echo "Uyarı: Etkin giriş yöneticisi tespit edilemedi; --dm $DM_TARGET uygulanmadı." >&2
+            else
+                echo "Uyarı: Etkin giriş yöneticisi '$ACTIVE_DM'; --dm $DM_TARGET hedefi etkin olmadığı için atlandı." >&2
+            fi
+            exit 1
+        fi
+        [[ "$DM_TARGET" == "plasmalogin" ]] && TARGET_PLASMALOGIN=true
+        [[ "$DM_TARGET" == "sddm" ]] && TARGET_SDDM=true
+        ;;
+    ikisi|both|all)
+        echo "Hata: --dm ikisi, iki giriş yöneticisini aynı anda değiştirmez; etkin olanı seçin." >&2
+        exit 2
+        ;;
+    auto|*)
+        case "$ACTIVE_DM" in
+            plasmalogin) TARGET_PLASMALOGIN=true ;;
+            sddm) TARGET_SDDM=true ;;
+        esac
+        ;;
+esac
+
+if ! $TARGET_PLASMALOGIN && ! $TARGET_SDDM; then
+    if [[ -n "$ACTIVE_DM" ]]; then
+        echo "Bilgi: Etkin giriş yöneticisi '$ACTIVE_DM' desteklenmiyor; giriş ekranı atlandı." >&2
+    else
+        echo "Bilgi: Etkin Plasma Login/SDDM bulunamadı; giriş ekranı atlandı, ana tema korundu." >&2
+    fi
+    exit 3
+fi
+
+# Auto-detect the active desktop wallpaper.
 if [[ -z "$WALLPAPER" ]]; then
     if [[ -x "$HOME/.local/bin/glass-duvarkagidi-esitle" ]]; then
         DETECTED="$("$HOME/.local/bin/glass-duvarkagidi-esitle" --detect 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("clean_path",""))' 2>/dev/null || true)"
@@ -115,7 +163,7 @@ if [[ -z "$WALLPAPER" ]]; then
     fi
 fi
 if [[ -z "$WALLPAPER" ]]; then
-    APPLETS_RC="$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc"
+    APPLETS_RC="$CONFIG_HOME/plasma-org.kde.plasma.desktop-appletsrc"
     if [[ -f "$APPLETS_RC" ]]; then
         DETECTED="$(python3 - "$APPLETS_RC" <<'PY'
 import re, sys, urllib.parse
@@ -150,26 +198,26 @@ DEST_DIR="/usr/share/wallpapers/GlassLogin"
 DEST_FILE="$DEST_DIR/wallpaper.$EXT"
 
 ICON_ACCENT_ENABLED=false
-if [[ -f "$HOME/.local/state/glass-theme/icon-accent.json" ]]; then
-    if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("enabled", False) else 1)' "$HOME/.local/state/glass-theme/icon-accent.json" 2>/dev/null; then
+if [[ -f "${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme/icon-accent.json" ]]; then
+    if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("enabled", False) else 1)' "${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme/icon-accent.json" 2>/dev/null; then
         ICON_ACCENT_ENABLED=true
     fi
 fi
 
 ACCENT_HEX=""
-if [[ -f "$HOME/.local/state/glass-theme/accent.json" ]]; then
+if [[ -f "${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme/accent.json" ]]; then
     ACCENT_KEY="dark"
     case "$MODE" in
         acik|açık|light) ACCENT_KEY="light" ;;
     esac
-    ACCENT_HEX="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$HOME/.local/state/glass-theme/accent.json" "$ACCENT_KEY" 2>/dev/null || true)"
+    ACCENT_HEX="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme/accent.json" "$ACCENT_KEY" 2>/dev/null || true)"
 fi
 
 case "$MODE" in
     acik|açık|light)
         COLOR_SCHEME="GlassLight"
         PLASMA_THEME="glass-light"
-        if $ICON_ACCENT_ENABLED && [[ -d "$HOME/.local/share/icons/Fluent-glass-light" ]]; then
+        if $ICON_ACCENT_ENABLED && [[ -d "$DATA_HOME/icons/Fluent-glass-light" ]]; then
             ICON_THEME="Fluent-glass-light"
         else
             ICON_THEME="Fluent-orange-light"
@@ -183,7 +231,7 @@ case "$MODE" in
     *)
         COLOR_SCHEME="GlassDark"
         PLASMA_THEME="glass-dark"
-        if $ICON_ACCENT_ENABLED && [[ -d "$HOME/.local/share/icons/Fluent-glass-dark" ]]; then
+        if $ICON_ACCENT_ENABLED && [[ -d "$DATA_HOME/icons/Fluent-glass-dark" ]]; then
             ICON_THEME="Fluent-glass-dark"
         else
             ICON_THEME="Fluent-orange-dark"
@@ -196,41 +244,12 @@ case "$MODE" in
         ;;
 esac
 
-# Auto-detect active display manager (plasmalogin vs SDDM)
-TARGET_PLASMALOGIN=false
-TARGET_SDDM=false
-case "$DM_TARGET" in
-    plasmalogin) TARGET_PLASMALOGIN=true ;;
-    sddm) TARGET_SDDM=true ;;
-    ikisi|both|all) TARGET_PLASMALOGIN=true; TARGET_SDDM=true ;;
-    auto|*)
-        DM_SVC="$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)"
-        case "$DM_SVC" in
-            *plasmalogin*) TARGET_PLASMALOGIN=true ;;
-            *sddm*) TARGET_SDDM=true ;;
-        esac
-        if ! $TARGET_PLASMALOGIN && ! $TARGET_SDDM; then
-            if id plasmalogin >/dev/null 2>&1 || [[ -f /etc/plasmalogin.conf ]]; then
-                TARGET_PLASMALOGIN=true
-            fi
-            if command -v sddm >/dev/null 2>&1 || [[ -d /usr/share/sddm/themes ]]; then
-                TARGET_SDDM=true
-            fi
-        fi
-        ;;
-esac
-
-if ! $TARGET_PLASMALOGIN && ! $TARGET_SDDM; then
-    echo "Uyarı: Sistemde plasmalogin veya SDDM bulunamadı; yalnızca kilit ve açılış ekranı güncellendi." >&2
-    exit 0
-fi
-
 if $SYNC_LOCK; then
     kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://$WALLPAPER"
 fi
 
 # Update Glass Splash.qml wallpaper source for user Look-and-Feel packages
-for s in "$HOME/.local/share/plasma/look-and-feel"/org.kadir.glass*.desktop/contents/splash/Splash.qml; do
+for s in "$DATA_HOME/plasma/look-and-feel"/org.kadir.glass*.desktop/contents/splash/Splash.qml; do
     [[ -f "$s" ]] || continue
     sed -i "s|source: \"file://[^\"]*\"|source: \"file://$DEST_FILE\"|" "$s"
 done
@@ -254,8 +273,24 @@ pkexec env \
     BG_HEX="$BG_HEX" \
     TARGET_PLASMALOGIN="$TARGET_PLASMALOGIN" \
     TARGET_SDDM="$TARGET_SDDM" \
+    ACTIVE_DM="$ACTIVE_DM" \
     bash -euo pipefail -c '
+if ! systemctl is-active --quiet display-manager.service ||
+    [[ "$(systemctl show --property=Id --value display-manager.service)" != "$ACTIVE_DM.service" ]]; then
+    echo "Etkin giriş yöneticisi değişti; sistem ayarları korunuyor." >&2
+    exit 3
+fi
+
 # 1. Install wallpaper system-wide
+BACKUP_ROOT="/var/backups/glass-theme/$(date +%Y%m%d-%H%M%S)"
+install -d -m 700 "$BACKUP_ROOT"
+backup_file() {
+    local src="$1" name
+    [[ -f "$src" ]] || return 0
+    name="${src#/}"
+    name="${name//\//__}"
+    cp -a "$src" "$BACKUP_ROOT/$name"
+}
 install -d -m 755 "$DEST_DIR"
 rm -f "$DEST_DIR"/wallpaper.*
 install -m 644 "$WALLPAPER" "$DEST_FILE"
@@ -318,9 +353,11 @@ sync_greeter_user_config() {
     [[ -n "$ghome" ]] || ghome="$default_home"
     install -d -m 755 -o "$guser" -g "$guser" "$ghome/.config" "$ghome/.config/Kvantum"
 
-    if [[ -f "$USER_HOME/.config/kdeglobals" ]]; then
-        cp -f "$USER_HOME/.config/kdeglobals" "$ghome/.config/kdeglobals"
-    fi
+    backup_file "$ghome/.config/kdeglobals"
+    backup_file "$ghome/.config/plasmarc"
+    backup_file "$ghome/.config/kcminputrc"
+    backup_file "$ghome/.config/kwinrc"
+    backup_file "$ghome/.config/Kvantum/kvantum.kvconfig"
     kwriteconfig6 --file "$ghome/.config/kdeglobals" --group General --key ColorScheme "$COLOR_SCHEME"
     kwriteconfig6 --file "$ghome/.config/kdeglobals" --group Icons --key Theme "$ICON_THEME"
     kwriteconfig6 --file "$ghome/.config/kdeglobals" --group KDE --key widgetStyle "$WIDGET_STYLE"
@@ -392,6 +429,8 @@ PY
 # 3A. Configure Plasma Login (/etc/plasmalogin.conf + conf.d + plasmalogin user)
 if [[ "$TARGET_PLASMALOGIN" == "true" ]]; then
     install -d -m 755 /etc/plasmalogin.conf.d
+    backup_file /etc/plasmalogin.conf
+    backup_file /etc/plasmalogin.conf.d/10-glass-wallpaper.conf
     cat > /etc/plasmalogin.conf.d/10-glass-wallpaper.conf <<EOF
 [Greeter]
 ShowClock=$SHOW_CLOCK
@@ -404,33 +443,60 @@ PreviewImage=file://$DEST_FILE
 EOF
     chmod 644 /etc/plasmalogin.conf.d/10-glass-wallpaper.conf
 
-    python3 - <<PY
+    python3 - <<'PY'
 import os
-path = "/etc/plasmalogin.conf"
-text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
-lines = text.splitlines()
-out = []
-skip = False
+from pathlib import Path
+
+path = Path("/etc/plasmalogin.conf")
+lines = path.read_text(encoding="utf-8", errors="ignore").splitlines() if path.is_file() else []
+updates = {
+    "[Greeter]": {
+        "ShowClock": os.environ["SHOW_CLOCK"],
+        "WallpaperPlugin": "org.kde.image",
+        "WallpaperPluginId": "org.kde.image",
+    },
+    "[Greeter][Wallpaper][org.kde.image][General]": {
+        "Image": "file://" + os.environ["DEST_FILE"],
+        "PreviewImage": "file://" + os.environ["DEST_FILE"],
+    },
+}
+out, cur = [], None
+seen = {section: set() for section in updates}
+present = set()
+
+def flush(section):
+    if section in updates:
+        for key, value in updates[section].items():
+            if key not in seen[section]:
+                out.append(f"{key}={value}")
+                seen[section].add(key)
+
 for line in lines:
     stripped = line.strip()
     if stripped.startswith("[") and stripped.endswith("]"):
-        skip = stripped.startswith("[Greeter]")
-    if not skip:
+        flush(cur)
+        cur = stripped
+        present.add(cur)
         out.append(line)
-while out and out[-1].strip() == "":
-    out.pop()
-block = f"""
-[Greeter]
-ShowClock={os.environ["SHOW_CLOCK"]}
-WallpaperPlugin=org.kde.image
-WallpaperPluginId=org.kde.image
+        continue
+    if cur in updates and "=" in line and not stripped.startswith("#"):
+        key = line.split("=", 1)[0].strip()
+        if key in updates[cur]:
+            out.append(f"{key}={updates[cur][key]}")
+            seen[cur].add(key)
+            continue
+    out.append(line)
+flush(cur)
 
-[Greeter][Wallpaper][org.kde.image][General]
-Image=file://{os.environ["DEST_FILE"]}
-PreviewImage=file://{os.environ["DEST_FILE"]}
-"""
-with open(path, "w", encoding="utf-8") as f:
-    f.write("\n".join(out) + "\n" + block)
+for section, values in updates.items():
+    if section not in present:
+        if out and out[-1].strip():
+            out.append("")
+        out.append(section)
+        for key, value in values.items():
+            out.append(f"{key}={value}")
+
+path.write_text("\n".join(out).rstrip("\n") + "\n", encoding="utf-8")
 PY
     chmod 644 /etc/plasmalogin.conf
     sync_greeter_user_config plasmalogin /var/lib/plasmalogin
@@ -439,6 +505,8 @@ fi
 # 3B. Configure SDDM (Arch, Kubuntu, openSUSE, Fedora 43 vb.)
 if [[ "$TARGET_SDDM" == "true" ]]; then
     install -d -m 755 /etc/sddm.conf.d
+    backup_file /etc/sddm.conf.d/10-glass-theme.conf
+    backup_file /usr/share/sddm/themes/breeze/theme.conf.user
     if [[ -d /usr/share/sddm/themes/breeze ]]; then
         cat > /etc/sddm.conf.d/10-glass-theme.conf <<EOF
 [Theme]
@@ -448,15 +516,55 @@ CursorSize=24
 EOF
         chmod 644 /etc/sddm.conf.d/10-glass-theme.conf
 
-        cat > /usr/share/sddm/themes/breeze/theme.conf.user <<EOF
-[General]
-type=image
-background=$DEST_FILE
-color=$BG_HEX
-showClock=$SHOW_CLOCK
-blur=true
-needsFullUserModel=false
-EOF
+        python3 - <<'PY'
+import os
+from pathlib import Path
+
+path = Path("/usr/share/sddm/themes/breeze/theme.conf.user")
+lines = path.read_text(encoding="utf-8", errors="ignore").splitlines() if path.is_file() else []
+updates = {
+    "type": "image",
+    "background": os.environ["DEST_FILE"],
+    "color": os.environ["BG_HEX"],
+    "showClock": os.environ["SHOW_CLOCK"],
+    "blur": "true",
+    "needsFullUserModel": "false",
+}
+out, cur, seen = [], None, {k: False for k in updates}
+general_seen = False
+for line in lines:
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        if cur == "[General]":
+            for key, value in updates.items():
+                if not seen[key]:
+                    out.append(f"{key}={value}")
+                    seen[key] = True
+        cur = stripped
+        if cur == "[General]":
+            general_seen = True
+        out.append(line)
+        continue
+    if cur == "[General]" and "=" in line and not stripped.startswith("#"):
+        key = line.split("=", 1)[0].strip()
+        if key in updates:
+            out.append(f"{key}={updates[key]}")
+            seen[key] = True
+            continue
+    out.append(line)
+if cur == "[General]":
+    for key, value in updates.items():
+        if not seen[key]:
+            out.append(f"{key}={value}")
+            seen[key] = True
+if not general_seen:
+    if out and out[-1].strip():
+        out.append("")
+    out.append("[General]")
+    for key, value in updates.items():
+        out.append(f"{key}={value}")
+path.write_text("\n".join(out).rstrip("\n") + "\n", encoding="utf-8")
+PY
         chmod 644 /usr/share/sddm/themes/breeze/theme.conf.user
     else
         cat > /etc/sddm.conf.d/10-glass-theme.conf <<EOF

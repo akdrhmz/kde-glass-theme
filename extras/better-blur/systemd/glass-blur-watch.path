@@ -2,7 +2,7 @@
 Description=Glass Blur — KWin Güncelleme İzleyici
 
 [Path]
-PathChanged=/usr/bin/kwin_wayland
+PathChanged=__KWIN_BIN__
 Unit=glass-blur-watch.service
 
 [Install]

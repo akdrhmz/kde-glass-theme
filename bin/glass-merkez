@@ -44,6 +44,7 @@ from PyQt6.QtWidgets import (
 )
 
 HOME = Path.home()
+XDG_CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
 STATE_DIR = HOME / ".local/state/glass-blur"
 THEME_STATE_DIR = HOME / ".local/state/glass-theme"
 ACCENT_FILE = THEME_STATE_DIR / "accent.json"
@@ -1301,7 +1302,7 @@ class GlassCenterWindow(QMainWindow):
         kl.setSpacing(10)
 
         kh = QHBoxLayout()
-        kt = QLabel("KWin Güncelleme Otomasyonu & Yeniden Derleme")
+        kt = QLabel("KWin Güncelleme İzleyicisi & Doğrulanmış Derleme")
         kt.setObjectName("SectionTitle")
         self.kwin_sync_badge = QLabel("Kontrol ediliyor...")
         self.kwin_sync_badge.setObjectName("ActiveBadge")
@@ -1317,7 +1318,7 @@ class GlassCenterWindow(QMainWindow):
         for r, (key, label) in enumerate([
             ("kwin_cmp", "Kurulu / Kayıtlı KWin:"),
             ("kwin_dnf", "Bekleyen KWin Güncellemesi:"),
-            ("build_ready", "Şifresiz Otomatik Derleme:"),
+            ("build_ready", "Derleme Bağımlılıkları:"),
         ]):
             lbl = QLabel(label)
             lbl.setObjectName("MutedText")
@@ -1329,7 +1330,7 @@ class GlassCenterWindow(QMainWindow):
         kl.addLayout(kgrid)
 
         self.kwin_watch_cb = QCheckBox(
-            "KWin güncellendiğinde arka planda otomatik kontrol et ve masaüstü bildirimi gönder (glass-blur-watch.path)"
+            "KWin güncellendiğinde arka planda kontrol et ve bildirim gönder; kaynağı kendiliğinden derleme (glass-blur-watch.path)"
         )
         self.kwin_watch_cb.toggled.connect(self.toggle_kwin_watcher)
         kl.addWidget(self.kwin_watch_cb)
@@ -1357,11 +1358,11 @@ class GlassCenterWindow(QMainWindow):
 
         krow2 = QHBoxLayout()
         krow2.setSpacing(8)
-        btn_prep = QPushButton("Otomatik Derleme Paketlerini Kur (kwin-devel)")
+        btn_prep = QPushButton("Derleme Bağımlılıklarını Kur (kwin-devel)")
         btn_prep.clicked.connect(
             lambda: self.run_cmd([find_tool("glass-blur"), "derleme-hazirla"], "Derleme paketleri kuruluyor...")
         )
-        btn_blog = QPushButton("Son Otomatik Derleme Günlüğü")
+        btn_blog = QPushButton("Son Derleme Günlüğü")
         btn_blog.clicked.connect(self.show_autobuild_log)
         krow2.addWidget(btn_prep)
         krow2.addWidget(btn_blog)
@@ -1830,9 +1831,14 @@ class GlassCenterWindow(QMainWindow):
         self._filter_classes(self.filter_input.text())
 
         # Updates & Maintenance tab live state
-        has_kwin_dev = os.path.isfile("/usr/include/kwin/effect/effect.h") or os.path.isdir("/usr/lib64/cmake/KWin")
+        has_kwin_dev = (
+            os.path.isfile("/usr/include/kwin/effect/effect.h")
+            or os.path.isdir("/usr/lib64/cmake/KWin")
+            or os.path.isdir("/usr/lib/cmake/KWin")
+            or os.path.isdir("/usr/lib/x86_64-linux-gnu/cmake/KWin")
+        )
         self.upd_fields["build_ready"].setText(
-            "Hazır (kwin-devel kurulu)" if has_kwin_dev else "Eksik (kwin-devel gerekli)"
+            "Hazır (kwin-devel/cmake kurulu)" if has_kwin_dev else "Eksik (kwin-devel/cmake gerekli)"
         )
         self._set_checkbox_silent(
             self.kwin_watch_cb, self._is_unit_active("glass-blur-watch.path")
@@ -2017,13 +2023,16 @@ class GlassCenterWindow(QMainWindow):
         self.refresh_state()
 
     def show_autobuild_log(self):
-        log_path = Path("/tmp/glass-blur-autobuild.log")
+        log_path = XDG_CACHE_HOME / "glass-blur/build.log"
         self.log_toggle_btn.setChecked(True)
         if log_path.is_file():
-            self.log_view.appendPlainText("=== /tmp/glass-blur-autobuild.log ===")
+            self.log_view.appendPlainText(f"=== {log_path} ===")
             self.log_view.appendPlainText(log_path.read_text(encoding="utf-8", errors="replace")[-4000:])
         else:
-            self.log_view.appendPlainText("Henüz otomatik arka plan derleme günlüğü oluşmamış (/tmp/glass-blur-autobuild.log yok).")
+            self.log_view.appendPlainText(
+                "Arka plan derleme günlüğü yok. Doğrulanmış derlemeler "
+                "'glass-blur guncelle' veya 'glass-blur kur --kaynak' ile elle yapılır."
+            )
 
     def update_theme_from_github(self):
         repo_dir = self._last_update_info.get("repo_dir") or ""

@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Glass logout shell kopyasını güvenli biçimde yeniler.
+# - Kaynak yalnız sistem XDG veri yollarından seçilir (kullanıcı override'ı değil).
+# - İşaretsiz yabancı klasör korunur; yalnız doğrulanabilir eski Glass kopyası yedeklenip taşınır.
+# - Aynı dosya sisteminde staging + yedek + geri dönüş; flock ile eşzamanlılık koruması.
+# - Paket kurmaz, ağ kullanmaz, çalışan Plasma'yı yeniden başlatmaz.
+
+QUIET=false
+RESTORE=false
+case "${1:-}" in
+    --sessiz|--quiet) QUIET=true ;;
+    --geri-don|--restore) RESTORE=true ;;
+    -h|--help)
+        cat <<'EOF'
+Kullanım: glass-shell-guncelle [--sessiz|--geri-don]
+
+  (seçenek yok)   Sistem shell kaynağı değiştiyse Glass logout kopyasını yeniler
+  --sessiz        Yalnızca hata/uyarı yazar (systemd/autostart için)
+  --geri-don      Glass tarafından yönetilen kopyayı devre dışı bırakıp sistem shell'ine döner
+                  (eski yedekleri geri yüklemez; yabancı kopyalara dokunmaz)
+
+Çalışan Plasma'yı yeniden başlatmaz; değişiklik sonraki oturumda görünür.
+EOF
+        exit 0
+        ;;
+    "") ;;
+    *) echo "Bilinmeyen parametre: $1" >&2; exit 2 ;;
+esac
+
+say() { $QUIET || printf '%s\n' "$*"; }
+warn() { printf 'UYARI: %s\n' "$*" >&2; }
+
+REPO_DIR="${GLASS_REPO_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
+GLASS_SIGNATURE="Kadir HAMZA (Glass Theme)"
+
+# Kaynak önce depoda, sonra kurulumun kopyaladığı yerel varlık dizininde aranır.
+LOGOUT_SRC=""
+for candidate in \
+    "${GLASS_LOGOUT_SRC:-}" \
+    "$REPO_DIR/themes/logout" \
+    "${XDG_DATA_HOME:-$HOME/.local/share}/glass-theme/logout" \
+    "$HOME/.local/share/glass-theme/logout" \
+    "$HOME/.local/share/glass-theme/logout-src"; do
+    if [[ -n "$candidate" && -f "$candidate/Logout.qml" ]]; then
+        LOGOUT_SRC="$candidate"
+        break
+    fi
+done
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme"
+SHELLS_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/shells"
+DST="$SHELLS_ROOT/org.kde.plasma.desktop"
+MARKER="$DST/.glass-managed"
+LOCK_FILE="$STATE_DIR/shell-refresh.lock"
+KEEP_BACKUPS=3
+
+system_xdg_dirs() {
+    local dirs="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" d real user_data
+    user_data="$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}")"
+    local -a arr=()
+    IFS=: read -r -a arr <<< "$dirs"
+    for d in "${arr[@]}" /usr/share /usr/local/share; do
+        [[ -n "$d" && -d "$d" ]] || continue
+        real="$(realpath -m -- "$d" 2>/dev/null || printf '%s' "$d")"
+        case "$real" in
+            "$HOME"|"$HOME"/*|"$user_data"|"$user_data"/*) continue ;;
+        esac
+        printf '%s\n' "$real"
+    done | awk '!seen[$0]++'
+}
+
+find_system_shell() {
+    local dir
+    while IFS= read -r dir; do
+        if [[ -d "$dir/plasma/shells/org.kde.plasma.desktop/contents" ]]; then
+            printf '%s\n' "$dir/plasma/shells/org.kde.plasma.desktop"
+            return 0
+        fi
+    done < <(system_xdg_dirs)
+    return 1
+}
+
+manifest_hash() {
+    local dir="$1"
+    (
+        cd -- "$dir" 2>/dev/null || exit 1
+        find . -type f -print0 2>/dev/null | LC_ALL=C sort -z | xargs -0 -r sha256sum 2>/dev/null
+    ) | sha256sum | awk '{print $1}'
+}
+
+glass_is_identifiable() {
+    local file
+    for file in "$DST/contents/logout/Logout.qml" "$DST/contents/logout/LogoutButton.qml" "$DST/contents/logout/LogoutControls.qml"; do
+        if [[ -f "$file" ]] && grep -qF "$GLASS_SIGNATURE" "$file" 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+prune_backups() {
+    local backups=()
+    mapfile -t backups < <(find "$SHELLS_ROOT" -maxdepth 1 -type d -name 'org.kde.plasma.desktop.glass-backup.*' 2>/dev/null | LC_ALL=C sort)
+    local total=${#backups[@]}
+    if (( total > KEEP_BACKUPS )); then
+        local i
+        for ((i = 0; i < total - KEEP_BACKUPS; i++)); do
+            rm -rf -- "${backups[$i]}"
+        done
+    fi
+}
+
+restore_system_shell() {
+    if [[ ! -e "$DST" && ! -L "$DST" ]]; then
+        say "Glass logout kopyası yok; sistem shell'i zaten etkin."
+        return 0
+    fi
+    if [[ -L "$DST" ]] || { [[ ! -f "$MARKER" ]] && ! glass_is_identifiable; }; then
+        warn "Yerel shell kopyası Glass'a ait görünmüyor; güvenlik için dokunulmadı."
+        return 1
+    fi
+    local backup
+    backup="$(mktemp -d "$SHELLS_ROOT/.glass-disabled.XXXXXX")" || return 1
+    if ! mv -T -- "$DST" "$backup/shell"; then
+        rmdir -- "$backup"
+        warn "Yerel kopya taşınamadı; geri dönüş iptal edildi."
+        return 1
+    fi
+    say "Sistem shell'i sonraki oturumda kullanılacak; eski yedekler geri yüklenmedi."
+    say "Devre dışı bırakılan Glass kopyası: $backup/shell"
+    return 0
+}
+
+mkdir -p "$STATE_DIR" "$SHELLS_ROOT"
+
+# Eşzamanlı yenilemeler birbirine müdahale etmesin
+exec 9>"$LOCK_FILE"
+if ! command -v flock >/dev/null 2>&1; then
+    warn "Shell yenilemesi için flock gerekli."
+    exit 1
+fi
+if ! flock -n 9; then
+    $QUIET || warn "Başka bir shell yenilemesi çalışıyor."
+    exit 3
+fi
+
+if $RESTORE; then
+    if restore_system_shell; then
+        touch "$STATE_DIR/shell-refresh.disabled"
+        exit 0
+    fi
+    exit 1
+fi
+
+if $QUIET && [[ -f "$STATE_DIR/shell-refresh.disabled" ]]; then
+    exit 3
+fi
+if [[ -z "$LOGOUT_SRC" ]]; then
+    warn "Glass logout kaynağı bulunamadı."
+    exit 1
+fi
+
+SRC="$(find_system_shell || true)"
+if [[ -z "$SRC" ]]; then
+    warn "Sistem Plasma shell kaynağı bulunamadı; yerel kopyaya dokunulmadı."
+    exit 3
+fi
+
+if [[ -L "$DST" ]] || { [[ -e "$DST" && ! -f "$MARKER" ]] && ! glass_is_identifiable; }; then
+    warn "İşaretsiz yerel shell kopyası var ve Glass içeriği doğrulanamadı; korunuyor."
+    exit 3
+fi
+
+source_hash="$(manifest_hash "$SRC")"
+logout_hash="$(manifest_hash "$LOGOUT_SRC")"
+if [[ -z "$source_hash" || -z "$logout_hash" ]]; then
+    warn "Kaynak içerik kimliği hesaplanamadı; yerel kopyaya dokunulmadı."
+    exit 0
+fi
+
+if [[ -f "$MARKER" ]]; then
+    current_source="$(sed -n 's/^source=//p' "$MARKER" | head -n1)"
+    current_logout="$(sed -n 's/^logout=//p' "$MARKER" | head -n1)"
+    if [[ "$current_source" == "$source_hash" && "$current_logout" == "$logout_hash" ]]; then
+        rm -f -- "$STATE_DIR/shell-refresh.disabled"
+        say "Logout shell kopyası güncel."
+        exit 0
+    fi
+fi
+
+say "Logout shell kopyası hazırlanıyor..."
+staging="$(mktemp -d "$SHELLS_ROOT/.glass-staging.XXXXXX")"
+cleanup() { [[ -n "${staging:-}" && -d "$staging" ]] && rm -rf "$staging"; }
+trap cleanup EXIT
+
+if ! cp -aL "$SRC/." "$staging/"; then
+    warn "Sistem shell'i staging dizinine kopyalanamadı; yerel kopya korundu."
+    exit 1
+fi
+rm -rf "$staging/contents/logout"
+if ! cp -a "$LOGOUT_SRC" "$staging/contents/logout"; then
+    warn "Glass logout içeriği kopyalanamadı; yerel kopya korundu."
+    exit 1
+fi
+
+# Paket dışına bakan sembolik bağ kabul etme
+if find "$staging" -type l -print -quit 2>/dev/null | grep -q .; then
+    warn "Staging ağacında sembolik bağ bulundu; güvenlik için yenileme iptal edildi."
+    exit 1
+fi
+if [[ ! -f "$staging/contents/logout/Logout.qml" || ! -f "$staging/contents/logout/LogoutButton.qml" ]]; then
+    warn "Yeni ağaç doğrulanamadı (logout QML eksik); yerel kopya korundu."
+    exit 1
+fi
+
+cat > "$staging/.glass-managed" <<EOF
+source=$source_hash
+logout=$logout_hash
+source_path=$SRC
+repo=$REPO_DIR
+EOF
+
+backup=""
+if [[ -e "$DST" ]]; then
+    backup="$(mktemp -d "$SHELLS_ROOT/org.kde.plasma.desktop.glass-backup.$(date +%Y%m%d-%H%M%S).XXXXXX")"
+    if ! mv -T -- "$DST" "$backup"; then
+        warn "Eski kopya yedeklenemedi; yenileme iptal edildi."
+        exit 1
+    fi
+fi
+
+if ! mv -T -- "$staging" "$DST"; then
+    warn "Yeni kopya yerleştirilemedi; yedek geri yükleniyor."
+    if [[ -n "$backup" ]]; then
+        mv -T -- "$backup" "$DST" || warn "Yedek geri yüklenemedi: $backup"
+    fi
+    exit 1
+fi
+staging=""
+trap - EXIT
+prune_backups
+rm -f -- "$STATE_DIR/shell-refresh.disabled"
+
+if ps -u "$(id -u)" -o comm= 2>/dev/null | grep -qx 'plasmashell'; then
+    say "Yenilendi. Çalışan Plasma shell'i bellekte olduğu için değişiklik sonraki oturumda görünür."
+else
+    say "Yenilendi; sonraki grafik oturumda etkin olacak."
+fi
+exit 0

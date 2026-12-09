@@ -2,6 +2,9 @@
 set -euo pipefail
 
 MODE="${1:-toggle}"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme"
 CUR_LNF="$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage 2>/dev/null || true)"
 
 if [[ "$MODE" == "toggle" || "$MODE" == "degistir" || "$MODE" == "değiştir" ]]; then
@@ -76,8 +79,66 @@ case "$MODE" in
         ;;
 esac
 
+warn() { printf 'UYARI: %s\n' "$*" >&2; }
+
+# --- Kurulu olmayan varlıkları seçme; güvenli yedeklere düş ---
+kv_theme="Glass"
+case "$WIDGET_STYLE" in
+    kvantum-dark) kv_theme="GlassDark" ;;
+    kvantum) kv_theme="Glass" ;;
+esac
+KV_OK=false
+for d in "$DATA_HOME/Kvantum/$kv_theme" "$CONFIG_HOME/Kvantum/$kv_theme" "/usr/share/Kvantum/$kv_theme"; do
+    [[ -d "$d" ]] && KV_OK=true
+done
+if ! $KV_OK; then
+    warn "Kvantum $kv_theme teması bulunamadı; pencere stili Breeze'e düşürüldü."
+    WIDGET_STYLE="Breeze"
+fi
+
+icon_exists() {
+    local name="$1"
+    [[ -d "$DATA_HOME/icons/$name" || -d "$HOME/.icons/$name" || -d "/usr/share/icons/$name" ]]
+}
+if ! icon_exists "$ICON_THEME"; then
+    fallback_icon="breeze"
+    [[ "$GTK_PREFER_DARK" == "1" ]] && fallback_icon="breeze-dark"
+    warn "Simge teması $ICON_THEME kurulu değil; $fallback_icon kullanılacak."
+    ICON_THEME="$fallback_icon"
+fi
+
+if ! icon_exists "$CURSOR"; then
+    warn "İmleç teması $CURSOR kurulu değil; breeze_cursors kullanılacak."
+    CURSOR="breeze_cursors"
+fi
+
+LNF_SKIP=false
+if [[ ! -d "$DATA_HOME/plasma/look-and-feel/$LNF" && ! -d "/usr/share/plasma/look-and-feel/$LNF" ]]; then
+    warn "Look-and-feel paketi $LNF bulunamadı; mevcut genel tema korunacak."
+    LNF_SKIP=true
+fi
+
+PLASMA_THEME_SKIP=false
+if [[ ! -d "$DATA_HOME/plasma/desktoptheme/$PLASMA_THEME" && ! -d "/usr/share/plasma/desktoptheme/$PLASMA_THEME" ]]; then
+    warn "Plasma masaüstü teması $PLASMA_THEME bulunamadı; mevcut tema korunacak."
+    PLASMA_THEME_SKIP=true
+fi
+
+AURORAE_SKIP=false
+AURORAE_NAME="${AURORAE#__aurorae__svg__}"
+if [[ ! -d "$DATA_HOME/aurorae/themes/$AURORAE_NAME" && ! -d "/usr/share/aurorae/themes/$AURORAE_NAME" ]]; then
+    warn "Aurorae dekorasyonu $AURORAE_NAME bulunamadı; mevcut dekorasyon korunacak."
+    AURORAE_SKIP=true
+fi
+
+KONSOLE_SKIP=false
+if [[ ! -f "$DATA_HOME/konsole/$KONSOLE_PROFILE" && ! -f "/usr/share/konsole/$KONSOLE_PROFILE" ]]; then
+    warn "Konsole profili $KONSOLE_PROFILE bulunamadı; mevcut profil korunacak."
+    KONSOLE_SKIP=true
+fi
+
 # Preserve user's custom Glass accent color if configured via Glass Tema Merkezi
-ACCENT_FILE="$HOME/.local/state/glass-theme/accent.json"
+ACCENT_FILE="$STATE_DIR/accent.json"
 if [[ -f "$ACCENT_FILE" ]]; then
     CUSTOM_ACCENT="$(python3 - "$ACCENT_FILE" "$GTK_PREFER_DARK" <<'PY' 2>/dev/null || true
 import json, sys
@@ -92,22 +153,24 @@ PY
 fi
 
 # Use dynamic Fluent-glass folder overlay icons if enabled by user
-ICON_ACCENT_FILE="$HOME/.local/state/glass-theme/icon-accent.json"
+ICON_ACCENT_FILE="$STATE_DIR/icon-accent.json"
 if [[ -f "$ICON_ACCENT_FILE" ]] && grep -q '"enabled"[[:space:]]*:[[:space:]]*true' "$ICON_ACCENT_FILE"; then
-    if [[ "$LNF" == *"glasstwilight"* && -d "$HOME/.local/share/icons/Fluent-glass-twilight" ]]; then
+    if [[ "$LNF" == *"glasstwilight"* && -d "$DATA_HOME/icons/Fluent-glass-twilight" ]]; then
         ICON_THEME="Fluent-glass-twilight"
-    elif [[ "$GTK_PREFER_DARK" == "1" && -d "$HOME/.local/share/icons/Fluent-glass-dark" ]]; then
+    elif [[ "$GTK_PREFER_DARK" == "1" && -d "$DATA_HOME/icons/Fluent-glass-dark" ]]; then
         ICON_THEME="Fluent-glass-dark"
-    elif [[ "$GTK_PREFER_DARK" != "1" && -d "$HOME/.local/share/icons/Fluent-glass-light" ]]; then
+    elif [[ "$GTK_PREFER_DARK" != "1" && -d "$DATA_HOME/icons/Fluent-glass-light" ]]; then
         ICON_THEME="Fluent-glass-light"
     fi
 fi
 
-mkdir -p "$HOME/.config/Kvantum" "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"
+mkdir -p "$CONFIG_HOME/Kvantum" "$CONFIG_HOME/gtk-3.0" "$CONFIG_HOME/gtk-4.0"
 
 # Base Kvantum theme stays 'Glass' so widgetStyle=kvantum loads Glass (Light)
 # and widgetStyle=kvantum-dark automatically loads GlassDark!
-printf '[General]\ntheme=Glass\n' > "$HOME/.config/Kvantum/kvantum.kvconfig"
+if $KV_OK; then
+    printf '[General]\ntheme=Glass\n' > "$CONFIG_HOME/Kvantum/kvantum.kvconfig"
+fi
 
 # Ensure Qt tools work even when launched from systemd timers without DISPLAY/WAYLAND_DISPLAY
 QT_RUN_ENV=()
@@ -115,34 +178,64 @@ if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ]]; then
     QT_RUN_ENV=(env QT_QPA_PLATFORM=offscreen)
 fi
 
-"${QT_RUN_ENV[@]}" plasma-apply-colorscheme "$COLOR_SCHEME" >/dev/null 2>&1 || true
-"${QT_RUN_ENV[@]}" plasma-apply-colorscheme --accent-color "$ACCENT" >/dev/null 2>&1 || true
+if ! COLOR_ERR="$("${QT_RUN_ENV[@]}" plasma-apply-colorscheme "$COLOR_SCHEME" 2>&1)"; then
+    warn "Renk şeması canlı uygulanamadı ($COLOR_SCHEME): $COLOR_ERR"
+    kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$COLOR_SCHEME"
+fi
+if ! ACCENT_ERR="$("${QT_RUN_ENV[@]}" plasma-apply-colorscheme --accent-color "$ACCENT" 2>&1)"; then
+    warn "Vurgu rengi canlı uygulanamadı ($ACCENT): $ACCENT_ERR"
+fi
 kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle "$WIDGET_STYLE"
-kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage "$LNF"
+if ! $LNF_SKIP; then
+    kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage "$LNF"
+fi
 kwriteconfig6 --file kdeglobals --group Icons --key Theme "$ICON_THEME"
 kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$CURSOR"
-kwriteconfig6 --file ksplashrc --group KSplash --key Engine "KSplashQML"
-kwriteconfig6 --file ksplashrc --group KSplash --key Theme "$LNF"
+if ! $LNF_SKIP; then
+    kwriteconfig6 --file ksplashrc --group KSplash --key Engine "KSplashQML"
+    kwriteconfig6 --file ksplashrc --group KSplash --key Theme "$LNF"
+fi
 
 rm -f "$HOME/.cache/icon-cache.kcache" "$HOME/.cache/plasma_theme_glass-"*.kcache
-CUR_PLASMA_THEME="$(kreadconfig6 --file plasmarc --group Theme --key name 2>/dev/null || true)"
-if [[ "$CUR_PLASMA_THEME" == "$PLASMA_THEME" ]] && command -v plasma-apply-desktoptheme >/dev/null 2>&1; then
-    TEMP_THEME="default"
-    if [[ "$PLASMA_THEME" == "glass-dark" && -d /usr/share/plasma/desktoptheme/breeze-dark ]]; then
-        TEMP_THEME="breeze-dark"
-    elif [[ "$PLASMA_THEME" == "glass-light" && -d /usr/share/plasma/desktoptheme/breeze-light ]]; then
-        TEMP_THEME="breeze-light"
+if ! $PLASMA_THEME_SKIP; then
+    CUR_PLASMA_THEME="$(kreadconfig6 --file plasmarc --group Theme --key name 2>/dev/null || true)"
+    if [[ "$CUR_PLASMA_THEME" == "$PLASMA_THEME" ]] && command -v plasma-apply-desktoptheme >/dev/null 2>&1; then
+        TEMP_THEME="default"
+        if [[ "$PLASMA_THEME" == "glass-dark" && -d /usr/share/plasma/desktoptheme/breeze-dark ]]; then
+            TEMP_THEME="breeze-dark"
+        elif [[ "$PLASMA_THEME" == "glass-light" && -d /usr/share/plasma/desktoptheme/breeze-light ]]; then
+            TEMP_THEME="breeze-light"
+        fi
+        "${QT_RUN_ENV[@]}" plasma-apply-desktoptheme "$TEMP_THEME" >/dev/null 2>&1 || true
+        sleep 0.18
     fi
-    "${QT_RUN_ENV[@]}" plasma-apply-desktoptheme "$TEMP_THEME" >/dev/null 2>&1 || true
-    sleep 0.18
+    if ! THEME_ERR="$("${QT_RUN_ENV[@]}" plasma-apply-desktoptheme "$PLASMA_THEME" 2>&1)"; then
+        warn "Masaüstü teması canlı uygulanamadı ($PLASMA_THEME): $THEME_ERR"
+        kwriteconfig6 --file plasmarc --group Theme --key name "$PLASMA_THEME"
+    fi
 fi
-"${QT_RUN_ENV[@]}" plasma-apply-desktoptheme "$PLASMA_THEME" >/dev/null 2>&1 || kwriteconfig6 --file plasmarc --group Theme --key name "$PLASMA_THEME"
-/usr/libexec/kwin-applywindowdecoration "$AURORAE" >/dev/null 2>&1 || true
-kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$KONSOLE_PROFILE"
+
+if ! $AURORAE_SKIP; then
+    DECOR_BIN="$(command -v kwin-applywindowdecoration 2>/dev/null || true)"
+    if [[ -z "$DECOR_BIN" ]]; then
+        for p in /usr/libexec/kwin-applywindowdecoration /usr/lib64/libexec/kwin-applywindowdecoration \
+            /usr/lib/x86_64-linux-gnu/libexec/kwin-applywindowdecoration; do
+            [[ -x "$p" ]] && { DECOR_BIN="$p"; break; }
+        done
+    fi
+    if [[ -n "$DECOR_BIN" ]]; then
+        "$DECOR_BIN" "$AURORAE" >/dev/null 2>&1 || warn "Pencere dekorasyonu canlı uygulanamadı; sonraki oturumda etkinleşebilir."
+    else
+        warn "kwin-applywindowdecoration bulunamadı; dekorasyon ayarı yazıldıysa da sonraki oturumda etkinleşir."
+    fi
+fi
+if ! $KONSOLE_SKIP; then
+    kwriteconfig6 --file konsolerc --group "Desktop Entry" --key DefaultProfile "$KONSOLE_PROFILE"
+fi
 # Apply profile live to open Konsole sessions so TrueColor TUI tools stay readable immediately
 KONSOLE_PROFILE_NAME="${KONSOLE_PROFILE%.profile}"
 QDBUS_BIN="$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || true)"
-if [[ -n "$QDBUS_BIN" ]]; then
+if ! $KONSOLE_SKIP && [[ -n "$QDBUS_BIN" ]]; then
     for svc in $("$QDBUS_BIN" 2>/dev/null | awk '/org\.kde\.konsole/{print $1}'); do
         for sess in $("$QDBUS_BIN" "$svc" 2>/dev/null | awk '/^\/Sessions\/[0-9]+$/{print $1}'); do
             "$QDBUS_BIN" "$svc" "$sess" org.kde.konsole.Session.setProfile "$KONSOLE_PROFILE_NAME" >/dev/null 2>&1 || true
@@ -150,7 +243,7 @@ if [[ -n "$QDBUS_BIN" ]]; then
     done
 fi
 
-for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
+for gtkdir in "$CONFIG_HOME/gtk-3.0" "$CONFIG_HOME/gtk-4.0"; do
     ini="$gtkdir/settings.ini"
     if [[ ! -f "$ini" ]]; then
         printf '[Settings]\ngtk-application-prefer-dark-theme=%s\ngtk-theme-name=%s\ngtk-icon-theme-name=%s\n' \
@@ -180,8 +273,8 @@ PY
 done
 
 BLUR_DX_ACTIVE="$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)"
-BLUR_PREFS_FILE="$HOME/.local/state/glass-theme/blur-prefs.json"
-for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
+BLUR_PREFS_FILE="$STATE_DIR/blur-prefs.json"
+for gtkdir in "$CONFIG_HOME/gtk-3.0" "$CONFIG_HOME/gtk-4.0"; do
     css="$gtkdir/gtk.css"
     variant_file="$gtkdir/${GTK_GLASS_VARIANT}.css"
     blur_file="$gtkdir/${GTK_GLASS_VARIANT}-blur.css"

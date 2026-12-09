@@ -1,0 +1,11 @@
+[Unit]
+Description=Glass Tema — Logout Shell Kopyası Sürüm Eşitleme
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+SuccessExitStatus=3
+ExecStart=%h/.local/bin/glass-shell-guncelle --sessiz
+
+[Install]
+WantedBy=graphical-session.target

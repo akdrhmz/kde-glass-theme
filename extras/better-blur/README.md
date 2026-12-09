@@ -9,19 +9,22 @@ Bu modül **`kwin-effects-better-blur-dx`** + güvenli KWin pencere kurallarıyl
 ## Kurulum (Seçimli)
 
 ```bash
-./kur.sh --blur
+./kur.sh --blur          # depo etkinleştirmez: kurulu paket veya doğrulanmış kaynak revizyonu
+./kur.sh --blur-copr     # Fedora COPR deposunu yalnız bu açık seçimle etkinleştirir
 # veya doğrudan:
-./extras/better-blur/glass-blur kur
+./extras/better-blur/glass-blur kur [--copr|--kaynak]
 ```
+
+Varsayılan `glass-blur kur` akışı **hiçbir depo etkinleştirmez**. COPR yalnız `--copr` (veya `./kur.sh --blur-copr`) ile açılır; aksi halde uyumlu kaynak revizyonu aranır, bulunamazsa standart KWin Blur korunur.
 
 ## Yönetim Komutları
 
 | Komut | Ne Yapar? |
 | :--- | :--- |
-| `glass-blur kur [--copr\|--kaynak]` | Better Blur DX (COPR, gerekirse kaynak derleme), KWin kuralları, Firefox cam üst barı ve systemd KWin izleyiciyi kurar |
-| `glass-blur durum` | KWin sürümü, eklenti ABI uyumu ve izleyici durumunu gösterir |
-| `glass-blur guncelle` | KWin güncellendiğinde eklentiyi COPR'dan yeniler; hazır değilse derleme paketlerini kurup kaynaktan derler |
-| `glass-blur derleme-hazirla` | KWin güncellemelerinde şifresiz otomatik arka plan derlemesi için `kwin-devel`, `cmake` ve `kf6-*-devel` paketlerini kurar |
+| `glass-blur kur [--copr\|--kaynak]` | Better Blur DX (COPR, doğrulanmış kaynak revizyonu), KWin kuralları, Firefox cam üst barı ve systemd KWin izleyiciyi kurar. Varsayılan akış depo etkinleştirmez; COPR yalnız `--copr` ile açılır. Kaynak derleme geçici `DESTDIR` dizinine kurulur, `.so` çıktısı doğrulanmadan canlı eklenti değiştirilmez |
+| `glass-blur durum` | KWin sürümü/varyantı, COPR ABI uyumu, Qt6 eklenti kökü, canlı efekt ve izleyici durumunu gösterir |
+| `glass-blur guncelle` | KWin güncellendiğinde eklentiyi COPR'dan yeniler; hazır değilse doğrulanmış kaynak revizyonuyla derler, yoksa standart Blur'a döner |
+| `glass-blur derleme-hazirla` | Kaynak derleme için `kwin-devel`, `cmake` ve `kf6-*-devel` paketlerini kurar (otomatik arka plan derlemesi başlatmaz) |
 | `glass-blur sinif-ekle <wmclass>` | Özel bir GTK/Flatpak uygulamasını Better Blur DX listesine ekler (`sinif-cikar` ile kaldırılır) |
 | `glass-blur kaldir` | Tüm kuralları, izleyiciyi, GTK blur katmanını ve Firefox CSS ekini temizleyip standart KWin Blur'a döner |
 
@@ -35,7 +38,10 @@ Bu modül **`kwin-effects-better-blur-dx`** + güvenli KWin pencere kurallarıyl
 
 ## KWin Güncelleme Otomasyonu
 
-`glass-blur-watch.path` (`/usr/bin/kwin_wayland` dosyasını izler) + `glass-blur-watch.service` oturum servisi arka planda çalışır:
-- KWin güncellendiğinde yeni sürüm ile `kwin-effects-better-blur-dx` uyumluysa otomatik eşitler ve bildirim verir.
-- Derleme başlıkları (`kwin-devel`) kuruluysa ve COPR geride kaldıysa `~/.local` altına **şifresiz otomatik yeniden derler**.
-- Henüz yeni sürüm hazır değilse masaüstünde blur tamamen kaybolmasın diye **geçici olarak standart KWin Blur'a güvenli dönüş** yapar ve seni bildirimle uyarır.
+`glass-blur-watch.path` (etkin KWin binary'sini, oturuma göre `kwin_wayland` veya `kwin_x11` yolunu izler) + `glass-blur-watch.service` oturum servisi arka planda çalışır:
+- KWin güncellendiğinde yeni sürüm ile `kwin-effects-better-blur-dx` uyumluysa otomatik eşitler, **efektin gerçekten yüklendiğini doğrular** ve bildirim verir.
+- COPR geride kaldıysa **kendiliğinden derleme yapmaz** ve hareketli `main` dalını çekmez; yalnız açıkça pinlenen (`GLASS_BLUR_REV`) veya upstream README'sinde KWin sürümünü desteklediği doğrulanan revizyonlar derlenebilir.
+- Uyumlu sürüm yoksa masaüstünde blur tamamen kaybolmasın diye **geçici olarak standart KWin Blur'a güvenli dönüş** yapar ve seni bildirimle uyarır.
+- Eklenti dosyası bulunup efekt yüklenemezse GTK/Firefox şeffaflığı ve başarı kaydı yazılmaz; önceki ayarlar ve yerleşik Blur geri getirilir.
+
+`./kur.sh --blur` ve `glass-blur kur` kurulu uyumlu RPM paketini kullanabilir veya kaynaktan derleyebilir. COPR deposunu etkinleştirmek için açıkça `glass-blur kur --copr` seçilir.
