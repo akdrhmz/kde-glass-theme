@@ -181,7 +181,16 @@ def read_kvantum_opacity(mode: str) -> int:
     return 100 - default_red
 
 
-def detect_active_blur_preset() -> str | None:
+def glass_preset_values(mode: str):
+    dark = mode == "koyu"
+    return {
+        "hafif": (11, 2, 90, 86, 96, 92, 82 if dark else 86),
+        "dengeli": (15, 3, 80, 74, 94, 88, 68 if dark else 76),
+        "yogun": (15, 4, 72, 66, 86, 80, 60 if dark else 68),
+    }
+
+
+def detect_active_blur_preset(mode: str) -> str | None:
     bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
     grp = "Effect-better-blur-dx" if bbdx else "Effect-blur"
     try:
@@ -192,15 +201,13 @@ def detect_active_blur_preset() -> str | None:
             int(kread("kwinrulesrc", "glass-blur-apps", "opacityinactive", "74")),
             int(kread("kwinrulesrc", "glass-blur-browsers", "opacityactive", "94")),
             int(kread("kwinrulesrc", "glass-blur-browsers", "opacityinactive", "88")),
+            read_kvantum_opacity(mode),
         )
     except ValueError:
         return None
-    presets = {
-        "hafif": (11, 2, 90, 86, 96, 92),
-        "dengeli": (15, 3, 80, 74, 94, 88),
-        "yogun": (15, 4, 72, 66, 86, 80),
-    }
-    for pid, vals in presets.items():
+    if not read_gtk_blur_prefs()[1]:
+        return None
+    for pid, vals in glass_preset_values(mode).items():
         if cur == vals:
             return pid
     return None
@@ -1075,6 +1082,7 @@ class GlassCenterWindow(QMainWindow):
         preset_lbl.setObjectName("MutedText")
         tt_row.addWidget(preset_lbl)
 
+        self.preset_buttons = {}
         for p_id, p_label in (
             ("hafif", "Hafif Cam"),
             ("dengeli", "Dengeli"),
@@ -1082,7 +1090,9 @@ class GlassCenterWindow(QMainWindow):
         ):
             pbtn = QPushButton(p_label)
             pbtn.setObjectName("PresetButton")
+            pbtn.setCheckable(True)
             pbtn.clicked.connect(lambda _c, pid=p_id: self.apply_glass_preset(pid))
+            self.preset_buttons[p_id] = pbtn
             tt_row.addWidget(pbtn)
         tl.addLayout(tt_row)
 
@@ -1564,6 +1574,11 @@ class GlassCenterWindow(QMainWindow):
                 border: 1px solid {accent};
                 color: {accent};
             }}
+            QPushButton#PresetButton:checked {{
+                background: {accent};
+                border: 1px solid {accent};
+                color: {accent_fg};
+            }}
             QPushButton#MiniReset {{
                 background: transparent;
                 border: 1px solid {border};
@@ -1794,6 +1809,7 @@ class GlassCenterWindow(QMainWindow):
 
         # Parse glass-blur durum
         blur_tool = find_tool("glass-blur")
+        build_status = "Paket durumu doğrulanamadı"
         try:
             out = subprocess.check_output([blur_tool, "durum"], text=True, stderr=subprocess.STDOUT)
             kv = {}
@@ -1807,6 +1823,9 @@ class GlassCenterWindow(QMainWindow):
             live = kv.get("Canlı yüklü blur", "—")
             self.st_fields["live"].setText(live)
             self.st_fields["watch"].setText(kv.get("Otomatik izleyici", "—"))
+            if "Derleme paketleri" in kv:
+                missing = kv["Derleme paketleri"]
+                build_status = f"Eksik ({missing})" if missing else "Fedora derleme paketleri kurulu"
             if "better_blur_dx" in live:
                 self.blur_badge.setText("Better Blur DX Aktif")
             else:
@@ -1831,15 +1850,7 @@ class GlassCenterWindow(QMainWindow):
         self._filter_classes(self.filter_input.text())
 
         # Updates & Maintenance tab live state
-        has_kwin_dev = (
-            os.path.isfile("/usr/include/kwin/effect/effect.h")
-            or os.path.isdir("/usr/lib64/cmake/KWin")
-            or os.path.isdir("/usr/lib/cmake/KWin")
-            or os.path.isdir("/usr/lib/x86_64-linux-gnu/cmake/KWin")
-        )
-        self.upd_fields["build_ready"].setText(
-            "Hazır (kwin-devel/cmake kurulu)" if has_kwin_dev else "Eksik (kwin-devel/cmake gerekli)"
-        )
+        self.upd_fields["build_ready"].setText(build_status)
         self._set_checkbox_silent(
             self.kwin_watch_cb, self._is_unit_active("glass-blur-watch.path")
         )
@@ -1874,12 +1885,7 @@ class GlassCenterWindow(QMainWindow):
         self._set_checkbox_silent(self.auto_wall_acc_cb, bool(ws_cfg.get("auto_accent", False)))
         self._set_checkbox_silent(self.auto_clock_tint_cb, bool(ws_cfg.get("sync_clock_color", True)))
         self._set_checkbox_silent(self.auto_lock_wall_cb, bool(ws_cfg.get("sync_lockscreen", True)))
-        login_helper_ready = (
-            os.path.isfile("/usr/local/libexec/glass-login-sync")
-            and os.access("/usr/local/libexec/glass-login-sync", os.X_OK)
-            and os.path.isfile("/etc/polkit-1/rules.d/50-glass-login-sync.rules")
-        )
-        self._set_checkbox_silent(self.auto_login_sync_cb, bool(ws_cfg.get("sync_login", False)) and login_helper_ready)
+        self._set_checkbox_silent(self.auto_login_sync_cb, bool(ws_cfg.get("sync_login", False)))
         ic_en = False
         if ICON_ACCENT_FILE.is_file():
             try:
@@ -1898,7 +1904,7 @@ class GlassCenterWindow(QMainWindow):
         cl_val = kread("ksmserverrc", "General", "confirmLogout", "true").lower()
         self._set_checkbox_silent(self.confirm_logout_cb, cl_val != "false")
         self._set_checkbox_silent(self.tray_auto_cb, TRAY_AUTOSTART_FILE.is_file())
-        self._sync_tray_menu()
+        self._sync_preset_and_tray(mode)
 
     def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
         cb.blockSignals(True)
@@ -1924,7 +1930,9 @@ class GlassCenterWindow(QMainWindow):
 
     def check_updates_async(self):
         if self.chk_proc.state() != QProcess.ProcessState.NotRunning:
+            self._update_check_again = True
             return
+        self._update_check_again = False
         checker = find_tool("glass-guncelleme-kontrol")
         if not os.path.isfile(checker) and not shutil.which(checker):
             return
@@ -1933,6 +1941,9 @@ class GlassCenterWindow(QMainWindow):
 
     def _on_update_check_done(self, code: int, _status):
         raw = bytes(self.chk_proc.readAllStandardOutput()).decode("utf-8", errors="replace").strip()
+        if self._update_check_again:
+            self.check_updates_async()
+            return
         if code != 0 or not raw:
             self.repo_badge.setText("Denetlenemedi")
             return
@@ -2145,31 +2156,28 @@ class GlassCenterWindow(QMainWindow):
         helper_ready = (
             os.path.isfile("/usr/local/libexec/glass-login-sync")
             and os.access("/usr/local/libexec/glass-login-sync", os.X_OK)
-            and os.path.isfile("/etc/polkit-1/rules.d/50-glass-login-sync.rules")
+            and os.access("/usr/share/polkit-1/actions/org.kadir.glass.login-sync.policy", os.R_OK)
         )
         if not enabled:
             self._write_wall_sync_cfg(sync_login=False)
             self.status_lbl.setText("Giriş ekranı otomatik eşitleme kapatıldı (elle eşitleyebilirsin).")
             return
-        if helper_ready:
-            self._write_wall_sync_cfg(sync_login=True)
-            self.run_cmd(["pkexec", "/usr/local/libexec/glass-login-sync"], "Giriş ekranı otomatik eşitleniyor...")
-        else:
-            def _after_install(code: int):
-                if code == 0:
-                    self._write_wall_sync_cfg(sync_login=True)
-                    self._set_checkbox_silent(self.auto_login_sync_cb, True)
-                    self.status_lbl.setText("Şifresiz otomatik giriş ekranı eşitleme kuruldu ve etkinleştirildi.")
-                else:
-                    self._write_wall_sync_cfg(sync_login=False)
-                    self._set_checkbox_silent(self.auto_login_sync_cb, False)
-                    self.status_lbl.setText("Otomatik giriş ekranı eşitleme kurulumu iptal edildi.")
+        if self.proc.state() != QProcess.ProcessState.NotRunning:
+            self._set_checkbox_silent(self.auto_login_sync_cb, False)
+            self.status_lbl.setText("Giriş ekranı eşitlemesi için mevcut işlemin bitmesini bekle.")
+            return
 
-            self.run_cmd(
-                [find_tool("glass-login-uygula"), "--install-auto-sync"],
-                "Şifresiz giriş ekranı eşitleme kuruluyor (tek seferlik şifre)...",
-                after=_after_install,
-            )
+        def after_enable(code: int):
+            enabled = code == 0 and self.auto_login_sync_cb.isChecked()
+            self._write_wall_sync_cfg(sync_login=enabled)
+            if enabled:
+                self.status_lbl.setText("Giriş ekranı otomatik eşitleme etkinleştirildi.")
+
+        self.run_cmd(
+            [find_tool("glass-login-uygula"), "--auto" if helper_ready else "--install-auto-sync"],
+            "Giriş ekranı otomatik eşitleniyor..." if helper_ready else "Giriş ekranı eşitleme kuruluyor...",
+            after=after_enable,
+        )
 
     def _tint_desktop_clock(self, hex_color: str):
         qdbus = find_qdbus()
@@ -2337,14 +2345,16 @@ class GlassCenterWindow(QMainWindow):
         self.tray_icon = tray
         self.tray_menu = menu
         self.tray_mode = True
-        self._sync_tray_menu()
+        self._sync_preset_and_tray(detect_active_mode())
         self.status_lbl.setText("Sistem tepsisi ikonu etkinleştirildi.")
 
-    def _sync_tray_menu(self):
+    def _sync_preset_and_tray(self, mode):
+        preset = detect_active_blur_preset(mode)
+        for pid, button in self.preset_buttons.items():
+            button.setChecked(pid == preset)
+            button.setToolTip("Etkin profil" if pid == preset else "")
         if self.tray_icon is None:
             return
-        mode = detect_active_mode()
-        preset = detect_active_blur_preset()
         mode_labels = {"koyu": "Glass Koyu", "acik": "Glass Açık", "alacakaranlik": "Glass Alacakaranlık"}
         preset_labels = {"hafif": "Hafif Cam", "dengeli": "Dengeli Cam", "yogun": "Yoğun Cam"}
         for mid, act in self.tray_mode_actions.items():
@@ -2467,6 +2477,7 @@ class GlassCenterWindow(QMainWindow):
             return
         self._busy_label = status_msg
         self._after_callback = after
+        self._check_after_blur_update = Path(args[0]).name == "glass-blur" and args[1:2] == ["guncelle"]
         self.status_lbl.setText(status_msg)
         self.progress.setVisible(True)
         self.log_view.appendPlainText(f"$ {' '.join(args)}")
@@ -2486,10 +2497,13 @@ class GlassCenterWindow(QMainWindow):
             self.log_toggle_btn.setChecked(True)
         cb = self._after_callback
         self._after_callback = None
+        check_updates = self._check_after_blur_update
         if cb:
             cb(code)
         self._apply_chrome_style()
         self.refresh_state()
+        if check_updates:
+            self.check_updates_async()
 
     def apply_theme_mode(self, mode_id: str):
         self.run_cmd([find_tool("tema-degistir"), mode_id], f"Tema uygulanıyor: {mode_id}...")
@@ -2624,13 +2638,7 @@ class GlassCenterWindow(QMainWindow):
         self.refresh_state()
 
     def apply_glass_preset(self, preset_id: str):
-        mode = detect_active_mode()
-        kv_def = 68 if mode == "koyu" else 76
-        presets = {
-            "hafif": (11, 2, 90, 86, 96, 92, 82 if mode == "koyu" else 86),
-            "dengeli": (15, 3, 80, 74, 94, 88, kv_def),
-            "yogun": (15, 4, 72, 66, 86, 80, 60 if mode == "koyu" else 68),
-        }
+        presets = glass_preset_values(detect_active_mode())
         b, n, sa, si, ba, bi, kv = presets.get(preset_id, presets["dengeli"])
         self.blur_slider.setValue(b)
         self.noise_slider.setValue(n)

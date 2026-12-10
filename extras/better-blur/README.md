@@ -23,8 +23,8 @@ Varsayılan `glass-blur kur` akışı **hiçbir depo etkinleştirmez**. COPR yal
 | :--- | :--- |
 | `glass-blur kur [--copr\|--kaynak]` | Better Blur DX (COPR, doğrulanmış kaynak revizyonu), KWin kuralları, Firefox cam üst barı ve systemd KWin izleyiciyi kurar. Varsayılan akış depo etkinleştirmez; COPR yalnız `--copr` ile açılır. Kaynak derleme geçici `DESTDIR` dizinine kurulur, `.so` çıktısı doğrulanmadan canlı eklenti değiştirilmez |
 | `glass-blur durum` | KWin sürümü/varyantı, COPR ABI uyumu, Qt6 eklenti kökü, canlı efekt ve izleyici durumunu gösterir |
-| `glass-blur guncelle` | KWin güncellendiğinde eklentiyi COPR'dan yeniler; hazır değilse doğrulanmış kaynak revizyonuyla derler, yoksa standart Blur'a döner |
-| `glass-blur derleme-hazirla` | Kaynak derleme için `kwin-devel`, `cmake` ve `kf6-*-devel` paketlerini kurar (otomatik arka plan derlemesi başlatmaz) |
+| `glass-blur guncelle` | KWin güncellendiğinde önce kurulu COPR paketini dener. Gerekirse COPR paketini yeniler veya doğrulanmış kaynak revizyonunu derler. Efekt yüklenemezse standart Blur'a döner |
+| `glass-blur derleme-hazirla` | Fedora'da `kdecoration-devel` (CMake `KDecoration3`) dahil eksik derleme paketlerini kurar |
 | `glass-blur sinif-ekle <wmclass>` | Özel bir GTK/Flatpak uygulamasını Better Blur DX listesine ekler (`sinif-cikar` ile kaldırılır) |
 | `glass-blur kaldir` | Tüm kuralları, izleyiciyi, GTK blur katmanını ve Firefox CSS ekini temizleyip standart KWin Blur'a döner |
 

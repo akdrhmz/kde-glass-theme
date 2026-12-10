@@ -155,11 +155,19 @@ detect_session() {
     fi
 }
 
+qt_version() (
+    local probe_dir
+    probe_dir="$(mktemp -d)" || return 1
+    trap 'rm -rf -- "$probe_dir"' EXIT
+    XDG_CACHE_HOME="$probe_dir/cache" XDG_CONFIG_HOME="$probe_dir/config" \
+        QT_QPA_PLATFORM=offscreen "$1" --version
+)
+
 detect_plasma() {
     PLASMA_VERSION=""
     PLASMA_MAJOR=""
     local out
-    if out="$(plasmashell --version 2>/dev/null)"; then
+    if out="$(qt_version plasmashell 2>/dev/null)"; then
         PLASMA_VERSION="$(printf '%s\n' "$out" | awk '{print $NF}' | head -n1)"
         PLASMA_MAJOR="${PLASMA_VERSION%%.*}"
     fi
@@ -179,7 +187,7 @@ detect_kwin() {
 
     KWIN_VERSION=""
     if [[ -n "$KWIN_BIN" ]]; then
-        KWIN_VERSION="$("$KWIN_BIN" --version 2>/dev/null | awk '{print $NF}' | head -n1 || true)"
+        KWIN_VERSION="$(qt_version "$KWIN_BIN" 2>/dev/null | awk '{print $NF}' | head -n1 || true)"
     fi
     if [[ -z "$KWIN_VERSION" ]] && have rpm; then
         KWIN_VERSION="$(rpm -q --qf '%{VERSION}' kwin 2>/dev/null || true)"

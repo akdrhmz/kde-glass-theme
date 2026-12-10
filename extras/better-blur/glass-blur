@@ -13,7 +13,7 @@ UPSTREAM_REPO="https://github.com/xarblu/kwin-effects-better-blur-dx.git"
 UPSTREAM_REF="${GLASS_BLUR_REV:-}"
 
 BUILD_DEPS=(
-    git cmake extra-cmake-modules gcc-c++ kwin-devel
+    git-core cmake extra-cmake-modules gcc-c++
     kf6-kwindowsystem-devel kf6-kcmutils-devel kf6-kconfigwidgets-devel
     kf6-kcoreaddons-devel kf6-ki18n-devel kf6-kio-devel
     kf6-knotifications-devel kf6-kcrash-devel kf6-kglobalaccel-devel
@@ -192,28 +192,61 @@ get_kwin_full_ver() {
     fi
 }
 
-# The bus owner identifies the compositor serving this session. Package upgrades
-# may replace its executable or libraries while the old process still runs.
+# Fedora's capability-enabled KWin can deny reads of exe and maps even to its
+# own user. The D-Bus owner's start time remains available in /proc/PID/stat.
+kwin_started_after_files() {
+    local pid="$1" process fields boot ticks changed file
+    shift
+    process="$(cat "/proc/$pid/stat")" || return 1
+    [[ "$process" == "$pid (${KWIN_BIN##*/}) "* ]] || return 1
+    local -a stat_fields
+    fields="${process##*) }"
+    read -ra stat_fields <<< "$fields"
+    [[ "${stat_fields[19]:-}" =~ ^[1-9][0-9]*$ ]] || return 1
+    boot="$(awk '$1 == "btime" {print $2; exit}' /proc/stat)" || return 1
+    ticks="$(getconf CLK_TCK)" || return 1
+    [[ "$boot" =~ ^[1-9][0-9]*$ && "$ticks" =~ ^[1-9][0-9]*$ ]] || return 1
+    local started=$((boot + stat_fields[19] / ticks))
+    for file in "$@"; do
+        changed="$(stat -Lc '%Z' -- "$file")" || return 1
+        # Whole-second timestamps cannot establish ordering in the same second.
+        (( started > changed )) || return 1
+    done
+}
+
 kwin_session_matches_disk() {
-    local reply type pid running disk
-    [[ -n "$KWIN_BIN" ]] || return 1
-    reply="$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
-        org.freedesktop.DBus GetConnectionUnixProcessID s org.kde.KWin)" || return 1
-    read -r type pid <<< "$reply"
-    [[ "$type" == u && "$pid" =~ ^[0-9]+$ ]] || return 1
-    running="$(stat -Lc '%d:%i' "/proc/$pid/exe")" || return 1
-    disk="$(stat -Lc '%d:%i' "$KWIN_BIN")" || return 1
-    [[ "$running" == "$disk" && -r "/proc/$pid/maps" ]] || return 1
-    if grep -Eq '/libkwin[^ /]*\.so[^ ]* \(deleted\)$' "/proc/$pid/maps"; then
+    local pid running disk libs
+    [[ -n "$KWIN_BIN" ]] || { echo "KWin çalıştırılabilir dosyası bulunamadı."; return 1; }
+    pid="$(kwin_pid)" || { echo "Oturum D-Bus'ında çalışan KWin bulunamadı."; return 1; }
+    if running="$(stat -Lc '%d:%i' "/proc/$pid/exe" 2>/dev/null)"; then
+        disk="$(stat -Lc '%d:%i' "$KWIN_BIN")" || return 1
+        if [[ "$running" != "$disk" ]]; then
+            echo "Çalışan KWin diskteki sürümden farklı. Plasma oturumunu kapatıp yeniden aç."
+            return 1
+        fi
+        if [[ -r "/proc/$pid/maps" ]] && grep -q '/libkwin[^ /]*\.so' "/proc/$pid/maps" 2>/dev/null; then
+            if ! grep -Eq '/libkwin[^ /]*\.so[^ ]* \(deleted\)$' "/proc/$pid/maps"; then
+                return 0
+            fi
+            echo "Çalışan KWin eski kitaplıkları kullanıyor. Plasma oturumunu kapatıp yeniden aç."
+            return 1
+        fi
+    fi
+    libs="$(LC_ALL=C ldd "$KWIN_BIN" 2>/dev/null | awk '$1 ~ /^libkwin[^ /]*\.so/ && $2 == "=>" && $3 ~ /^\// {print $3}')" || return 1
+    local -a libraries
+    mapfile -t libraries <<< "$libs"
+    if [[ -z "$libs" ]]; then
+        echo "KWin kitaplıklarının yolu doğrulanamadı."
+        return 1
+    fi
+    if ! kwin_started_after_files "$pid" "$KWIN_BIN" "${libraries[@]}" 2>/dev/null; then
+        echo "KWin'in güncel dosyalarla çalıştığı doğrulanamadı. Plasma oturumunu kapatıp yeniden aç."
         return 1
     fi
 }
 
 require_current_kwin_session() {
-    if ! kwin_session_matches_disk 2>/dev/null; then
-        echo "KWin oturumu doğrulanamadı veya diskteki KWin güncellendi; oturumu yeniledikten sonra tekrar deneyin." >&2
-        return 1
-    fi
+    kwin_session_matches_disk >&2
 }
 
 rpm_matches_kwin() {
@@ -263,7 +296,16 @@ effect_binary_current() {
     local expected="$1" pid line path found=false
     [[ -n "$expected" && -f "$expected" ]] || return 1
     pid="$(kwin_pid)" || return 1
-    [[ -r "/proc/$pid/maps" ]] || return 1
+    if ! [[ -r "/proc/$pid/maps" ]] || ! head -c 1 "/proc/$pid/maps" >/dev/null 2>&1; then
+        # When maps are protected, only accept the live effect when there is
+        # no competing Glass installation and the plugin predates KWin.
+        if [[ "$expected" == "$SYS_PLUGIN_SO" && -f "$USER_PLUGIN_SO" ]] ||
+           [[ "$expected" == "$USER_PLUGIN_SO" && -f "$SYS_PLUGIN_SO" ]]; then
+            return 1
+        fi
+        kwin_started_after_files "$pid" "$expected" 2>/dev/null
+        return
+    fi
     expected="$(realpath -m -- "$expected")"
     while IFS= read -r line; do
         case "$line" in *better_blur_dx.so*) ;; *) continue ;; esac
@@ -571,13 +613,32 @@ install_from_copr() {
     rpm_matches_kwin
 }
 
+missing_fedora_build_packages() {
+    local kwin_package=kwin-devel package
+    [[ "$KWIN_VARIANT" != x11 ]] || kwin_package=kwin-x11-devel
+    for package in "$kwin_package" "${BUILD_DEPS[@]}"; do
+        rpm -q "$package" >/dev/null 2>&1 || printf '%s\n' "$package"
+    done
+}
+
 install_build_deps() {
-    if ! command -v dnf5 >/dev/null 2>&1; then
+    if ! have dnf5 || ! have rpm; then
         echo "HATA: Otomatik derleme bağımlılığı kurulumu yalnızca Fedora (dnf5) üzerinde desteklenir." >&2
         return 1
     fi
-    echo "==> Better Blur DX kaynak derleme bağımlılıkları kuruluyor (kwin-devel, cmake, kf6-*-devel)..."
-    pkexec dnf5 install -y "${BUILD_DEPS[@]}"
+    local missing
+    missing="$(missing_fedora_build_packages)"
+    if [[ -z "$missing" ]]; then
+        echo "==> Better Blur DX derleme paketleri kurulu."
+        return 0
+    fi
+    local -a packages
+    mapfile -t packages <<< "$missing"
+    echo "==> Eksik Better Blur DX derleme paketleri kuruluyor: ${packages[*]}"
+    if ! pkexec dnf5 install -y "${packages[@]}"; then
+        echo "HATA: Paket kurulumu tamamlanmadı. Fedora terminalinden: sudo dnf5 install ${packages[*]}" >&2
+        return 1
+    fi
 }
 
 install_staged_plugins() (
@@ -613,19 +674,9 @@ build_from_source() {
 
     acquire_lock || return 1
 
-    if ! have cmake || ! [[ -f /usr/include/kwin/effect/effect.h || -d /usr/lib64/cmake/KWin || -d /usr/lib/cmake/KWin || -d /usr/lib/x86_64-linux-gnu/cmake/KWin ]]; then
-        if [[ "$auto_install_deps" == "true" ]] && command -v dnf5 >/dev/null 2>&1; then
-            if ! install_build_deps; then
-                echo "HATA: Derleme bağımlılıkları kurulamadı." >&2
-                return 1
-            fi
-        else
-            echo "HATA: Derleme bağımlılıkları eksik (cmake, kwin-devel, extra-cmake-modules, kf6-*-devel)." >&2
-            echo "Kurmak için: glass-blur derleme-hazirla" >&2
-            return 1
-        fi
+    if ! have git && [[ "$auto_install_deps" == true ]] && have dnf5 && have rpm; then
+        install_build_deps || return 1
     fi
-
     if ! ref="$(resolve_upstream_ref "$(get_kwin_ver)")" || [[ -z "$ref" ]]; then
         echo "HATA: KWin $(get_kwin_ver) için doğrulanmış Better Blur DX revizyonu bulunamadı." >&2
         echo "      Hareketli main dalı kullanılmadı; standart KWin Blur korunacak." >&2
@@ -633,6 +684,14 @@ build_from_source() {
         return 1
     fi
 
+    if [[ "$auto_install_deps" == true ]] && have dnf5 && have rpm; then
+        install_build_deps || return 1
+    fi
+    if ! have cmake; then
+        echo "HATA: Kaynak derleme için CMake gerekli." >&2
+        return 1
+    fi
+    require_current_kwin_session || return 1
     build_version="$(get_kwin_full_ver)" || return 1
     mkdir -p "$CACHE_DIR"
     if [[ -d "$CACHE_DIR/src/.git" ]]; then
@@ -877,9 +936,10 @@ cmd_guncelle() {
     acquire_lock || return 1
     require_current_kwin_session || return 1
     echo "==> KWin ($kver) için Better Blur DX güncelleniyor..."
-    if command -v dnf5 >/dev/null 2>&1 && rpm -q kwin-effects-better-blur-dx >/dev/null 2>&1; then
+    if ! rpm_matches_kwin && have dnf5 && rpm -q kwin-effects-better-blur-dx >/dev/null 2>&1; then
         pkexec dnf5 upgrade -y --refresh kwin-effects-better-blur-dx || \
             echo "UYARI: COPR paketi güncellenemedi; mevcut paket denenecek." >&2
+        require_current_kwin_session || return 1
     fi
     if rpm_matches_kwin; then
         rm -f "$USER_PLUGIN_SO"
@@ -939,6 +999,28 @@ cmd_kaldir() {
     echo "==> Tamamlandı. (İstersen RPM paketini de kaldırabilirsin: sudo dnf5 remove kwin-effects-better-blur-dx)"
 }
 
+cmd_esitleme_durumu() {
+    local current saved mode legacy reason=""
+    current="$(get_kwin_full_ver)"
+    saved="$(cat "$STATE_DIR/kwin-version" 2>/dev/null || true)"
+    mode="$(cat "$STATE_DIR/install-mode" 2>/dev/null || true)"
+    # Older releases recorded RPM version and release without the architecture.
+    if [[ -n "$saved" && "$saved" != "$current" ]] && have rpm; then
+        legacy="$(rpm -q --qf '%{VERSION}-%{RELEASE}' kwin 2>/dev/null || true)"
+        if [[ "$saved" == "$legacy" && "$current" == "$legacy".* ]]; then
+            saved="$current"
+        fi
+    fi
+    if [[ -n "$saved" && -n "$current" && "$current" != unknown && "$current" != "$saved" ]]; then
+        reason="KWin güncellendi ($saved -> $current)"
+    elif [[ "$mode" == copr ]] && ! rpm_matches_kwin; then
+        reason="Better Blur DX COPR paketi KWin $current ile uyumlu görünmüyor"
+    elif [[ "$mode" == pending || "$mode" == copr-pending ]]; then
+        reason="Better Blur DX efektinin yüklenmesi bekleniyor"
+    fi
+    printf '%s\n' "$current" "$saved" "$reason"
+}
+
 cmd_durum() {
     local kver kfull saved mode bbdx_en blur_en watch_st loaded_blur variant
     kver="$(get_kwin_ver)"
@@ -951,7 +1033,9 @@ cmd_durum() {
     watch_st="$(systemctl --user is-active glass-blur-watch.path 2>/dev/null || echo inactive)"
 
     echo "KWin sürümü            : $kfull"
-    echo "KWin oturumu           : $(kwin_session_matches_disk 2>/dev/null && echo güncel || echo 'oturum yenileme/doğrulama bekliyor')"
+    local session_status
+    if session_status="$(kwin_session_matches_disk 2>/dev/null)"; then session_status=güncel; fi
+    echo "KWin oturumu           : ${session_status:-doğrulanamadı}"
     echo "KWin varyantı          : $variant"
     echo "Kayıtlı sürüm          : $saved"
     echo "Kurulum modu           : $mode"
@@ -967,6 +1051,11 @@ cmd_durum() {
     echo "Canlı yüklü blur       : ${loaded_blur:-bilinmiyor}"
     echo "Efekt doğrulaması      : $(effect_loaded && echo 'better_blur_dx yüklü' || echo 'better_blur_dx yüklü değil')"
     echo "Otomatik izleyici      : $watch_st (PathChanged=${KWIN_BIN:-bilinmiyor})"
+    local missing
+    if have dnf5 && have rpm; then
+        missing="$(missing_fedora_build_packages)"
+        echo "Derleme paketleri      : ${missing//$'\n'/, }"
+    fi
 }
 
 cmd_sinif_ekle() {
@@ -1009,6 +1098,7 @@ case "${1:-durum}" in
     sinif-cikar|remove-class) cmd_sinif_cikar "${2:-}" ;;
     kaldir|remove)            cmd_kaldir ;;
     durum|status)             cmd_durum ;;
+    esitleme-durumu)          cmd_esitleme_durumu ;;
     -h|--help|help)
         cat <<EOF
 Glass Blur — İsteğe Bağlı Better Blur DX + QML/Tarayıcı/GTK Buzlu Cam Yöneticisi

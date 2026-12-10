@@ -5,7 +5,7 @@ set -euo pipefail
 # Hem masaüstü arka plan zamanlayıcısı (systemd timer) hem de Glass Tema Merkezi tarafından kullanılır.
 
 REPO_SLUG="akdrhmz/kde-glass-theme"
-STATE_DIR="$HOME/.local/state/glass-theme"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme"
 LAST_NOTIFIED_FILE="$STATE_DIR/last-notified-sha"
 VERSION_FILE="$STATE_DIR/version"
 REPO_PATH_FILE="$STATE_DIR/repo-path"
@@ -89,7 +89,8 @@ if [[ -n "$GH_INFO" ]]; then
     REMOTE_SHA="$(printf '%s\n' "$GH_INFO" | sed -n '1p')"
     REMOTE_MSG="$(printf '%s\n' "$GH_INFO" | sed -n '2p')"
     REMOTE_DATE="$(printf '%s\n' "$GH_INFO" | sed -n '3p')"
-    if [[ -n "$REMOTE_SHA" && -n "$LOCAL_SHA" && "$REMOTE_SHA" != "$LOCAL_SHA" ]]; then
+    if [[ -n "$REMOTE_SHA" && -n "$LOCAL_SHA" && "$REMOTE_SHA" != "$LOCAL_SHA" ]] &&
+       ! { [[ -n "$REPO_DIR" ]] && git -C "$REPO_DIR" merge-base --is-ancestor "$REMOTE_SHA" "$LOCAL_SHA" 2>/dev/null; }; then
         REPO_UPDATE=true
     fi
 fi
@@ -101,26 +102,16 @@ KWIN_NEEDS_SYNC=false
 KWIN_REASON=""
 KWIN_DNF_UPDATE=""
 
-if command -v rpm >/dev/null 2>&1 && rpm -q kwin >/dev/null 2>&1; then
-    KWIN_CUR="$(rpm -q --qf '%{VERSION}-%{RELEASE}' kwin)"
-    KWIN_SHORT="$(rpm -q --qf '%{VERSION}' kwin)"
-else
-    KWIN_SHORT=""
+BLUR_TOOL="$HOME/.local/bin/glass-blur"
+if [[ ! -x "$BLUR_TOOL" && -n "$REPO_DIR" ]]; then
+    BLUR_TOOL="$REPO_DIR/extras/better-blur/glass-blur"
 fi
-
-BLUR_STATE="$HOME/.local/state/glass-blur"
-if [[ -f "$BLUR_STATE/kwin-version" ]]; then
-    KWIN_SAVED="$(cat "$BLUR_STATE/kwin-version" 2>/dev/null || true)"
-    BLUR_MODE="$(cat "$BLUR_STATE/install-mode" 2>/dev/null || echo copr)"
-    if [[ -n "$KWIN_CUR" && "$KWIN_CUR" != "$KWIN_SAVED" ]]; then
-        KWIN_NEEDS_SYNC=true
-        KWIN_REASON="KWin güncellendi ($KWIN_SAVED -> $KWIN_CUR)"
-    elif [[ "$BLUR_MODE" == "copr" ]] && rpm -q kwin-effects-better-blur-dx >/dev/null 2>&1; then
-        if ! rpm -q --requires kwin-effects-better-blur-dx 2>/dev/null | grep -qx "kwin = ${KWIN_SHORT}"; then
-            KWIN_NEEDS_SYNC=true
-            KWIN_REASON="Better Blur DX COPR paketi KWin $KWIN_SHORT ile ABI uyumsuz"
-        fi
-    fi
+if [[ -x "$BLUR_TOOL" ]] && BLUR_STATUS="$("$BLUR_TOOL" esitleme-durumu 2>/dev/null)"; then
+    mapfile -t BLUR_FIELDS <<< "$BLUR_STATUS"
+    KWIN_CUR="${BLUR_FIELDS[0]:-}"
+    KWIN_SAVED="${BLUR_FIELDS[1]:-}"
+    KWIN_REASON="${BLUR_FIELDS[2]:-}"
+    [[ -z "$KWIN_REASON" ]] || KWIN_NEEDS_SYNC=true
 fi
 
 # Önbellekte bekleyen dnf5 kwin güncellemesi var mı? (hızlı, ağa çıkmaz)

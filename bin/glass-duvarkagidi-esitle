@@ -312,10 +312,8 @@ def main():
         print(f"Kilit ekranı duvar kağıdı eşitlendi: {clean_path}")
 
     if cfg.get("sync_login"):
-        helper = Path("/usr/local/libexec/glass-login-sync")
-        rule = Path("/etc/polkit-1/rules.d/50-glass-login-sync.rules")
-        if helper.is_file() and os.access(helper, os.X_OK) and rule.is_file() and shutil.which("pkexec"):
-            subprocess.run(["pkexec", str(helper)], check=False)
+        login_tool = Path(__file__).resolve().with_name("glass-login-uygula")
+        if subprocess.run([str(login_tool), "--auto"], check=False).returncode == 0:
             print("Giriş ekranı otomatik eşitlendi.")
 
 

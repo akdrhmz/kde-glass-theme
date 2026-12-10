@@ -56,11 +56,17 @@ EOF
 done
 
 if [[ "$ACTION" == "auto" ]]; then
-    if [[ -x /usr/local/libexec/glass-login-sync && -f /etc/polkit-1/rules.d/50-glass-login-sync.rules ]]; then
-        exec pkexec /usr/local/libexec/glass-login-sync
+    if [[ ! -x /usr/local/libexec/glass-login-sync || ! -r /usr/share/polkit-1/actions/org.kadir.glass.login-sync.policy ]]; then
+        echo "Otomatik giriş ekranı eşitleme kurulu değil (--install-auto-sync ile kurabilirsin)." >&2
+        exit 1
     fi
-    echo "Otomatik şifresiz giriş ekranı eşitleme kurulu değil (--install-auto-sync ile kurabilirsin)." >&2
-    exit 1
+    process_stat="$(<"/proc/$$/stat")"
+    read -ra process_fields <<< "${process_stat##*) }"
+    if ! pkcheck --action-id org.kadir.glass.login-sync --process "$$,${process_fields[19]},$UID"; then
+        echo "Polkit bu oturumda şifresiz giriş ekranı eşitlemesine izin vermedi." >&2
+        exit 1
+    fi
+    exec pkexec --disable-internal-agent /usr/local/libexec/glass-login-sync
 fi
 
 if [[ "$ACTION" == "remove-auto-sync" ]]; then

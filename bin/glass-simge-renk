@@ -23,8 +23,6 @@ ACCENT_FILE = STATE_DIR / "accent.json"
 ICON_ACCENT_FILE = STATE_DIR / "icon-accent.json"
 KURVE_ACCENT_FILE = STATE_DIR / "kurve-accent.json"
 WALL_SYNC_FILE = STATE_DIR / "wallpaper-sync.json"
-LOGIN_SYNC_HELPER = Path("/usr/local/libexec/glass-login-sync")
-LOGIN_SYNC_RULE = Path("/etc/polkit-1/rules.d/50-glass-login-sync.rules")
 
 INDEX_TEMPLATE = """[Icon Theme]
 Name={display_name}
@@ -917,8 +915,6 @@ def sync_kurve_visualizer(dark_hex: str, light_hex: str, force_mode: str | None 
 
 def trigger_auto_login_sync():
     """Asynchronously syncs login screen without password if user enabled sync_login and helper is installed."""
-    if not (LOGIN_SYNC_HELPER.is_file() and os.access(LOGIN_SYNC_HELPER, os.X_OK) and LOGIN_SYNC_RULE.is_file()):
-        return
     if not WALL_SYNC_FILE.is_file():
         return
     try:
@@ -926,11 +922,9 @@ def trigger_auto_login_sync():
             return
     except Exception:
         return
-    if not shutil.which("pkexec"):
-        return
     try:
         subprocess.Popen(
-            ["pkexec", str(LOGIN_SYNC_HELPER)],
+            [str(Path(__file__).resolve().with_name("glass-login-uygula")), "--auto"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
