@@ -1362,8 +1362,8 @@ class GlassCenterWindow(QMainWindow):
         g2 = create_aligned_grid()
         self.sys_opa_act_slider = add_slider(g2, 0, "sys_act", "Sistem Uygulamaları — Aktif", 65, 98, 80, is_pct=True)
         self.sys_opa_inact_slider = add_slider(g2, 1, "sys_inact", "Sistem Uygulamaları — Pasif", 60, 96, 74, is_pct=True)
-        self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Firefox (cam görünüm) — Aktif", 75, 100, 94, is_pct=True)
-        self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Firefox (cam görünüm) — Pasif", 70, 100, 88, is_pct=True)
+        self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Tarayıcılar (Firefox/Chromium) — Aktif", 75, 100, 94, is_pct=True)
+        self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Tarayıcılar (Firefox/Chromium) — Pasif", 70, 100, 88, is_pct=True)
         brw_hint = QLabel(
             "Not: %100 yapıldığında tarayıcı şeffaflığı ve cam araç çubuğu tamamen kapanır; sağ tık ve eklenti menüleri her modda opak kalır."
         )
@@ -1382,6 +1382,16 @@ class GlassCenterWindow(QMainWindow):
         )
         self.chromium_x11_cb.toggled.connect(self._on_chromium_x11_toggled)
         tl.addWidget(self.chromium_x11_cb)
+
+        self.extra_opa_act_slider = add_slider(g2, 4, "extra_act", "Ek cam uygulamaları — Aktif", 65, 100, 92, is_pct=True)
+        self.extra_opa_inact_slider = add_slider(g2, 5, "extra_inact", "Ek cam uygulamaları — Pasif", 60, 98, 88, is_pct=True)
+        extra_hint = QLabel(
+            "Uygulamalar sayfasındaki \"Özel Uygulamaya Buzlu Cam Ekle\" listesine yazılan sınıflar bu opaklıkla cam olur "
+            "(ör. ONLYOFFICE, ai.storyteller.artcraft-launcher). %100 yapılırsa o uygulamalar opak kalır."
+        )
+        extra_hint.setWordWrap(True)
+        extra_hint.setObjectName("MutedText")
+        tl.addWidget(extra_hint)
 
         # Group 3: Kvantum & GTK
         add_group_header("Kvantum & GTK Uygulamaları")
@@ -1436,7 +1446,9 @@ class GlassCenterWindow(QMainWindow):
 
         desc = QLabel(
             "Listede olmayan bir uygulamanın pencere sınıfını (wmclass) yazabilir veya doğrudan "
-            "\"Pencereye Tıklayıp Seç\" ile açık bir pencereye tıklayarak otomatik ekleyebilirsin."
+            "\"Pencereye Tıklayıp Seç\" ile açık bir pencereye tıklayarak otomatik ekleyebilirsin. "
+            "Buraya eklenen sınıflar hem bulanıklaştırılır hem de \"Pencere Opaklığı\" bölümündeki "
+            "\"Ek cam uygulamaları\" değeriyle saydam yapılır."
         )
         desc.setWordWrap(True)
         desc.setObjectName("MutedText")
@@ -1997,6 +2009,16 @@ class GlassCenterWindow(QMainWindow):
             brw_inact = 88
         self.brw_opa_act_slider.setValue(max(75, min(100, brw_act)))
         self.brw_opa_inact_slider.setValue(max(70, min(100, brw_inact)))
+        try:
+            ext_act = int(kread("kwinrulesrc", "glass-blur-extra", "opacityactive", "92"))
+        except ValueError:
+            ext_act = 92
+        try:
+            ext_inact = int(kread("kwinrulesrc", "glass-blur-extra", "opacityinactive", "88"))
+        except ValueError:
+            ext_inact = 88
+        self.extra_opa_act_slider.setValue(max(65, min(100, ext_act)))
+        self.extra_opa_inact_slider.setValue(max(60, min(98, ext_inact)))
         kv_def = 68 if mode == "koyu" else 76
         if "kvantum" in self._slider_rows:
             self._slider_rows["kvantum"]["default"] = kv_def
@@ -2112,6 +2134,31 @@ class GlassCenterWindow(QMainWindow):
         cb.blockSignals(True)
         cb.setChecked(checked)
         cb.blockSignals(False)
+
+    def _update_rule_section(self, rid: str, values: dict | None):
+        p = HOME / ".config/kwinrulesrc"
+        cfg = configparser.RawConfigParser()
+        cfg.optionxform = str
+        if p.is_file():
+            cfg.read(p, encoding="utf-8")
+        if not cfg.has_section("General"):
+            cfg.add_section("General")
+        order_key = "Order" if cfg.has_option("General", "Order") else "rules"
+        order = [r for r in cfg.get("General", order_key, fallback="").split(",") if r]
+        if values is None:
+            if cfg.has_section(rid):
+                cfg.remove_section(rid)
+            order = [r for r in order if r != rid]
+        else:
+            cfg[rid] = values
+            if rid not in order:
+                order.append(rid)
+        cfg.set("General", order_key, ",".join(order))
+        if order_key == "rules":
+            cfg.set("General", "count", str(len(order)))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            cfg.write(f, space_around_delimiters=False)
 
     def _on_chromium_x11_toggled(self, checked: bool):
         # Kural, blur listesi ve masaüstü kısayolları tek yerde senkronlansın.
@@ -2774,6 +2821,8 @@ class GlassCenterWindow(QMainWindow):
         opa_inact = self.sys_opa_inact_slider.value()
         brw_act = self.brw_opa_act_slider.value()
         brw_inact = self.brw_opa_inact_slider.value()
+        extra_act = self.extra_opa_act_slider.value()
+        extra_inact = self.extra_opa_inact_slider.value()
         kv_opa = self.kv_opa_slider.value()
         mode = detect_active_mode()
         if self.chromium_x11_cb.isChecked() != chromium_xwayland_enabled():
@@ -2798,6 +2847,31 @@ class GlassCenterWindow(QMainWindow):
             + (" + XWayland Chromium" if chromium_xwayland_enabled() else "")
             + ")",
         )
+        self._update_rule_section("glass-blur-chromium", None)
+        extra_classes = []
+        if EXTRA_CLASSES_FILE.is_file():
+            extra_classes = [
+                ln.strip()
+                for ln in EXTRA_CLASSES_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
+                if ln.strip()
+            ]
+        if extra_classes:
+            part = "|".join(re.escape(c) for c in extra_classes).replace("\\", "\\\\")
+            self._update_rule_section(
+                "glass-blur-extra",
+                {
+                    "Description": "Glass Blur — Ek cam uygulamaları",
+                    "opacityactive": extra_act,
+                    "opacityactiverule": "2",
+                    "opacityinactive": extra_inact,
+                    "opacityinactiverule": "2",
+                    "types": "1",
+                    "wmclass": "^(" + part + ")$",
+                    "wmclassmatch": "3",
+                },
+            )
+        else:
+            self._update_rule_section("glass-blur-extra", None)
         write_kvantum_opacity(mode, kv_opa)
         set_gtk_blur_state(self.gtk3_blur_cb.isChecked(), self.gtk4_blur_cb.isChecked())
         bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
@@ -2848,6 +2922,9 @@ class GlassCenterWindow(QMainWindow):
                 for bcls in wanted:
                     if bcls not in cur_classes:
                         cur_classes.append(bcls)
+                for cls in extra_classes:
+                    if cls not in cur_classes:
+                        cur_classes.append(cls)
             else:
                 cur_classes = [c for c in cur_classes if c not in opak_set]
             kwrite("kwinrc", "Effect-better-blur-dx", "WindowClasses", "\n".join(cur_classes))

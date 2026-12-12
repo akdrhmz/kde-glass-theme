@@ -454,9 +454,9 @@ restore_stock_blur() {
 }
 
 apply_kwin_rules() {
-    echo "==> KWin pencere kuralları uygulanıyor (QML sistem uygulamaları + KCalc + Firefox/Edge)..."
+    echo "==> KWin pencere kuralları uygulanıyor (sistem uygulamaları + tarayıcılar + ek cam listesi)..."
     python3 - <<'PY'
-import os, configparser
+import os, re, configparser
 
 p = os.path.expanduser("~/.config/kwinrulesrc")
 cfg = configparser.RawConfigParser()
@@ -468,21 +468,25 @@ if not cfg.has_section("General"):
     cfg.add_section("General")
 
 order_key = "Order" if cfg.has_option("General", "Order") else "rules"
-rules = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r]
-for rid in ["glass-blur-apps", "glass-blur-browsers"]:
-    if rid not in rules:
-        rules.append(rid)
+old_order = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r]
+managed = ["glass-blur-apps", "glass-blur-browsers", "glass-blur-extra"]
 
-cfg.set("General", order_key, ",".join(rules))
-if order_key == "rules":
-    cfg.set("General", "count", str(len(rules)))
+def put_rule(rid, values):
+    if values is None:
+        if cfg.has_section(rid):
+            cfg.remove_section(rid)
+        return False
+    cfg[rid] = values
+    return True
 
 app_act = cfg.get("glass-blur-apps", "opacityactive", fallback="80")
 app_inact = cfg.get("glass-blur-apps", "opacityinactive", fallback="74")
 brw_act = cfg.get("glass-blur-browsers", "opacityactive", fallback="94")
 brw_inact = cfg.get("glass-blur-browsers", "opacityinactive", fallback="88")
+ext_act = cfg.get("glass-blur-extra", "opacityactive", fallback="92")
+ext_inact = cfg.get("glass-blur-extra", "opacityinactive", fallback="88")
 
-cfg["glass-blur-apps"] = {
+put_rule("glass-blur-apps", {
     "Description": "Glass Blur — Sistem Uygulamaları (QML + KCalc)",
     "opacityactive": app_act,
     "opacityactiverule": "2",
@@ -491,32 +495,70 @@ cfg["glass-blur-apps"] = {
     "types": "1",
     "wmclass": r"^(systemsettings|org\\.kde\\.kcmshell6|kcmshell6|org\\.kde\\.discover|plasma-discover|org\\.kde\\.plasma-systemmonitor|plasma-systemmonitor|org\\.kde\\.kinfocenter|kinfocenter|org\\.kde\\.plasma-welcome|plasma-welcome|org\\.kde\\.elisa|elisa|org\\.kde\\.kcalc|kcalc)$",
     "wmclassmatch": "3",
-}
+})
 
+browser_part = (r"org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
+                r"firefox-developer-edition|firefox-nightly|firefox-esr")
 xwayland_marker = os.path.expanduser("~/.local/state/glass-theme/chromium-xwayland")
 chromium_x11 = os.path.exists(xwayland_marker)
-firefox_part = (r"org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
-                r"firefox-developer-edition|firefox-nightly|firefox-esr")
+chromium_classes = [
+    "Microsoft-edge", "Microsoft-edge-beta", "Microsoft-edge-dev", "Microsoft-edge-stable",
+    "Google-chrome", "Google-chrome-beta", "Google-chrome-stable", "Google-chrome-unstable",
+    "Chromium", "Chromium-browser", "Brave-browser", "Brave-browser-beta",
+    "Vivaldi-stable", "Vivaldi", "Opera",
+]
 if chromium_x11:
-    firefox_part += ("|Microsoft-edge|Microsoft-edge-beta|Microsoft-edge-dev|Microsoft-edge-stable"
-                     "|Google-chrome|Google-chrome-beta|Google-chrome-stable|Google-chrome-unstable"
-                     "|Chromium|Chromium-browser|Brave-browser|Brave-browser-beta"
-                     "|Vivaldi-stable|Vivaldi|Opera")
+    browser_part += "|" + "|".join(re.escape(c) for c in chromium_classes)
 browser_desc = "Glass Blur — Tarayıcılar (Firefox"
 if chromium_x11:
     browser_desc += " + XWayland Chromium"
 browser_desc += ")"
 
-cfg["glass-blur-browsers"] = {
+put_rule("glass-blur-browsers", {
     "Description": browser_desc,
     "opacityactive": brw_act,
     "opacityactiverule": "2",
     "opacityinactive": brw_inact,
     "opacityinactiverule": "2",
     "types": "1",
-    "wmclass": "^(" + firefox_part.replace("\\", "\\\\") + ")$",
+    "wmclass": "^(" + browser_part.replace("\\", "\\\\") + ")$",
     "wmclassmatch": "3",
-}
+})
+
+# Eski sürümden kalmış ayrı Chromium kuralı varsa temizle.
+if cfg.has_section("glass-blur-chromium"):
+    cfg.remove_section("glass-blur-chromium")
+old_order = [r for r in old_order if r != "glass-blur-chromium"]
+
+extra_path = os.path.expanduser("~/.local/state/glass-blur/extra-classes")
+extra_classes = []
+if os.path.exists(extra_path):
+    with open(extra_path, encoding="utf-8", errors="ignore") as f:
+        extra_classes = [ln.strip() for ln in f if ln.strip()]
+if extra_classes:
+    part = "|".join(re.escape(c) for c in extra_classes).replace("\\", "\\\\")
+    put_rule("glass-blur-extra", {
+        "Description": "Glass Blur — Ek cam uygulamaları",
+        "opacityactive": ext_act,
+        "opacityactiverule": "2",
+        "opacityinactive": ext_inact,
+        "opacityinactiverule": "2",
+        "types": "1",
+        "wmclass": "^(" + part + ")$",
+        "wmclassmatch": "3",
+    })
+else:
+    put_rule("glass-blur-extra", None)
+
+present = [rid for rid in managed if cfg.has_section(rid)]
+order = [r for r in old_order if r not in managed] + present
+unique = []
+for r in order:
+    if r and r not in unique:
+        unique.append(r)
+cfg.set("General", order_key, ",".join(unique))
+if order_key == "rules":
+    cfg.set("General", "count", str(len(unique)))
 
 os.makedirs(os.path.dirname(p), exist_ok=True)
 with open(p, "w", encoding="utf-8") as f:
@@ -536,13 +578,13 @@ cfg = configparser.RawConfigParser()
 cfg.optionxform = str
 cfg.read(p, encoding="utf-8")
 
-for rid in ["glass-blur-apps", "glass-blur-browsers"]:
+for rid in ["glass-blur-apps", "glass-blur-browsers", "glass-blur-chromium", "glass-blur-extra"]:
     if cfg.has_section(rid):
         cfg.remove_section(rid)
 
 if cfg.has_section("General"):
     order_key = "Order" if cfg.has_option("General", "Order") else "rules"
-    rules = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r and r not in ("glass-blur-apps", "glass-blur-browsers")]
+    rules = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r and r not in ("glass-blur-apps", "glass-blur-browsers", "glass-blur-chromium", "glass-blur-extra")]
     cfg.set("General", order_key, ",".join(rules))
     if order_key == "rules":
         cfg.set("General", "count", str(len(rules)))
@@ -1100,8 +1142,9 @@ cmd_sinif_ekle() {
         printf '%s\n' "$cls" >> "$EXTRA_CLASSES_FILE"
     fi
     apply_kwin_config
+    apply_kwin_rules
     reconfigure_kwin
-    echo "==> Better Blur DX sınıf listesine eklendi: $cls"
+    echo "==> Better Blur DX sınıf listesine eklendi: $cls (cam opaklığı dahil)"
 }
 
 cmd_sinif_cikar() {
@@ -1115,6 +1158,7 @@ cmd_sinif_cikar() {
         mv -f "${EXTRA_CLASSES_FILE}.tmp" "$EXTRA_CLASSES_FILE"
     fi
     apply_kwin_config
+    apply_kwin_rules
     reconfigure_kwin
     echo "==> Ek sınıflardan çıkarıldı: $cls"
 }
