@@ -44,6 +44,11 @@ from PyQt6.QtWidgets import (
 )
 
 HOME = Path.home()
+
+def app_icon() -> QIcon:
+    """Glass Tema Merkezi simgesi; tema simgesi yoksa KDE varsayılanına düşer."""
+    return QIcon.fromTheme("glass-merkez", QIcon.fromTheme("preferences-desktop-theme"))
+
 XDG_CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
 STATE_DIR = HOME / ".local/state/glass-blur"
 THEME_STATE_DIR = HOME / ".local/state/glass-theme"
@@ -771,7 +776,7 @@ class GlassCenterWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Glass Tema Merkezi")
-        self.setWindowIcon(QIcon.fromTheme("preferences-desktop-theme"))
+        self.setWindowIcon(app_icon())
         self.setMinimumSize(940, 600)
         self.settings = QSettings("glass-theme", "glass-merkez")
         saved_w = int(self.settings.value("window_width", 1040))
@@ -1154,7 +1159,7 @@ class GlassCenterWindow(QMainWindow):
 
         tr_row = QHBoxLayout()
         btn_tray_now = QPushButton("Tepsi İkonunu Şimdi Göster")
-        btn_tray_now.setIcon(QIcon.fromTheme("preferences-desktop-theme"))
+        btn_tray_now.setIcon(app_icon())
         btn_tray_now.clicked.connect(self.ensure_tray_icon)
         tr_row.addWidget(btn_tray_now)
         tr_row.addStretch()
@@ -2573,7 +2578,7 @@ class GlassCenterWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             self.status_lbl.setText("Sistem tepsisi kullanılamıyor.")
             return
-        tray = QSystemTrayIcon(QIcon.fromTheme("preferences-desktop-theme"), self)
+        tray = QSystemTrayIcon(app_icon(), self)
         tray.setToolTip("Glass Tema Merkezi — Hızlı Menü")
         menu = QMenu()
         menu.aboutToShow.connect(self._sync_tray_menu)

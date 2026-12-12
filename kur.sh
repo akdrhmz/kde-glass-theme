@@ -779,6 +779,21 @@ fi
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/tema-degistir.desktop" > "$DATA_HOME/applications/tema-degistir.desktop"
 sed -e "s|__HOME__|$HOME|g" -e "s|/home/kadir|$HOME|g" "$REPO_DIR/bin/glass-merkez.desktop" > "$DATA_HOME/applications/glass-merkez.desktop"
 
+if [[ -d "$REPO_DIR/icons" ]]; then
+    install -d -m 755 "$HOME/.local/share/icons/hicolor/scalable/apps"
+    if [[ ! -f "$HOME/.local/share/icons/hicolor/index.theme" && -f /usr/share/icons/hicolor/index.theme ]]; then
+        install -m 644 /usr/share/icons/hicolor/index.theme "$HOME/.local/share/icons/hicolor/index.theme"
+    fi
+    for icon in glass-merkez tema-degistir; do
+        install -m 644 "$REPO_DIR/icons/${icon}.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/${icon}.svg"
+        for s in 512 256 128 64 32; do
+            install -d -m 755 "$HOME/.local/share/icons/hicolor/${s}x${s}/apps"
+            install -m 644 "$REPO_DIR/icons/png/${icon}-${s}.png" "$HOME/.local/share/icons/hicolor/${s}x${s}/apps/${icon}.png"
+        done
+    done
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
 echo "$REPO_DIR" > "$STATE_DIR/repo-path"
 if [[ -d "$REPO_DIR/.git" ]]; then
     git -C "$REPO_DIR" rev-parse HEAD > "$STATE_DIR/version" 2>/dev/null || true
