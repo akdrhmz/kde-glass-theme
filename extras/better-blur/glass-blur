@@ -77,7 +77,12 @@ if [[ ! -f "$ASSET_DIR/firefox-glass-userChrome.css" && -d "$DATA_HOME/glass-blu
 fi
 
 BASE_WINDOW_CLASSES=$'systemsettings\norg.kde.kcmshell6\nkcmshell6\norg.kde.discover\nplasma-discover\norg.kde.plasma-systemmonitor\nplasma-systemmonitor\norg.kde.kinfocenter\nkinfocenter\norg.kde.plasma-welcome\nplasma-welcome\norg.kde.elisa\nelisa\norg.kde.kcalc\nkcalc\norg.gtk.WidgetFactory\ngtk3-widget-factory\norg.gtk.WidgetFactory4\ngtk4-widget-factory\ncom.github.tchx84.Flatseal\ncom.usebottles.bottles\nnet.lutris.Lutris\ncom.mattjakeman.ExtensionManager\nio.missioncenter.MissionCenter\nnet.nokyan.Resources\norg.gnome.DiskUtility\norg.gnome.Nautilus\nnautilus\norg.gnome.TextEditor\norg.gnome.Calculator\norg.gnome.Tweaks\norg.gnome.Boxes\norg.gnome.Software\norg.gnome.Calendar\norg.gnome.Clocks\norg.gnome.Weather\norg.gnome.Loupe\norg.gnome.Papers\norg.gnome.Evince\norg.gnome.FileRoller\norg.gnome.baobab\npavucontrol\norg.pulseaudio.pavucontrol\nblueman-manager\nnm-connection-editor\nvirt-manager\ngparted\ngimp\ngimp-3.0\norg.gimp.GIMP\norg.inkscape.Inkscape\nlibreoffice-startcenter\nlibreoffice-writer\nlibreoffice-calc\nlibreoffice-impress\ntransmission-gtk\nio.bassi.Amberol\nde.haeckerfelix.Fragments\nio.gitlab.adhami3310.Impression\ncom.rafaelmardojai.Blanket\norg.nickvision.tubeconverter\ncom.github.wwmm.easyeffects\ntimeshift-gtk\nsynaptic\npamac-manager'
-BROWSER_WINDOW_CLASSES=$'org.mozilla.firefox\norg.mozilla.firefox-beta\nfirefox\nfirefox-beta\nfirefox-developer-edition\nfirefox-nightly\nfirefox-esr\nmicrosoft-edge-beta\nmicrosoft-edge'
+# Firefox draws its popups as separate surfaces, so window alpha is safe there.
+# Chromium-family browsers render menus/extension bubbles inside the toplevel
+# surface, so any window opacity also makes those popups translucent. Keep the
+# whole Chromium family opaque instead (see CHROMIUM_BROWSER_CLASSES).
+BROWSER_WINDOW_CLASSES=$'org.mozilla.firefox\norg.mozilla.firefox-beta\nfirefox\nfirefox-beta\nfirefox-developer-edition\nfirefox-nightly\nfirefox-esr'
+CHROMIUM_BROWSER_CLASSES=$'microsoft-edge\nmicrosoft-edge-beta\nmicrosoft-edge-dev\nmicrosoft-edge-stable\ngoogle-chrome\ngoogle-chrome-beta\ngoogle-chrome-stable\ngoogle-chrome-unstable\nchromium\nchromium-browser\nbrave-browser\nbrave-browser-beta\nvivaldi-stable\nvivaldi\nopera'
 EXTRA_CLASSES_FILE="$STATE_DIR/extra-classes"
 THEME_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme"
 BLUR_PREFS_FILE="$THEME_STATE_DIR/blur-prefs.json"
@@ -478,13 +483,13 @@ cfg["glass-blur-apps"] = {
 }
 
 cfg["glass-blur-browsers"] = {
-    "Description": "Glass Blur — Tarayıcılar (Firefox + Edge)",
+    "Description": "Glass Blur — Tarayıcılar (yalnızca Firefox; Chromium tabanlılar opak kalır)",
     "opacityactive": brw_act,
     "opacityactiverule": "2",
     "opacityinactive": brw_inact,
     "opacityinactiverule": "2",
     "types": "1",
-    "wmclass": r"^(org\\.mozilla\\.firefox|org\\.mozilla\\.firefox-beta|firefox|firefox-beta|firefox-developer-edition|firefox-nightly|firefox-esr|microsoft-edge-beta|microsoft-edge)$",
+    "wmclass": r"^(org\\.mozilla\\.firefox|org\\.mozilla\\.firefox-beta|firefox|firefox-beta|firefox-developer-edition|firefox-nightly|firefox-esr)$",
     "wmclassmatch": "3",
 }
 

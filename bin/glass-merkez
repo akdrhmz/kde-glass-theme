@@ -64,12 +64,33 @@ BROWSER_WINDOW_CLASSES = (
     "firefox-developer-edition",
     "firefox-nightly",
     "firefox-esr",
-    "microsoft-edge-beta",
-    "microsoft-edge",
 )
+# Chromium tabanlı tarayıcılar blur listesine de eklenmez: pencere opak kaldığı
+# için blur görünmez olur, yalnızca gereksiz GPU yükü üretir.
+CHROMIUM_WINDOW_CLASSES = (
+    "microsoft-edge",
+    "microsoft-edge-beta",
+    "microsoft-edge-dev",
+    "microsoft-edge-stable",
+    "google-chrome",
+    "google-chrome-beta",
+    "google-chrome-stable",
+    "google-chrome-unstable",
+    "chromium",
+    "chromium-browser",
+    "brave-browser",
+    "brave-browser-beta",
+    "vivaldi-stable",
+    "vivaldi",
+    "opera",
+)
+# Yalnızca Firefox: popup'ları ayrı yüzey olduğu için pencere saydamlığı güvenli.
+# Chromium tabanlı tarayıcılar (Edge/Chrome/Chromium/Brave/Vivaldi/Opera) menü ve
+# eklenti balonlarını ana pencere yüzeyi içinde çiziyor; saydamlık onları da
+# saydam yapıyor, bu yüzden opak bırakılıyor.
 BROWSER_WMCLASS_REGEX = (
     r"^(org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
-    r"firefox-developer-edition|firefox-nightly|firefox-esr|microsoft-edge-beta|microsoft-edge)$"
+    r"firefox-developer-edition|firefox-nightly|firefox-esr)$"
 )
 
 ACCENT_PRESETS = [
@@ -1173,8 +1194,8 @@ class GlassCenterWindow(QMainWindow):
         g2 = create_aligned_grid()
         self.sys_opa_act_slider = add_slider(g2, 0, "sys_act", "Sistem Uygulamaları — Aktif", 65, 98, 80, is_pct=True)
         self.sys_opa_inact_slider = add_slider(g2, 1, "sys_inact", "Sistem Uygulamaları — Pasif", 60, 96, 74, is_pct=True)
-        self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Tarayıcılar (Firefox/Edge) — Aktif", 75, 100, 94, is_pct=True)
-        self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Tarayıcılar (Firefox/Edge) — Pasif", 70, 100, 88, is_pct=True)
+        self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Firefox (cam görünüm) — Aktif", 75, 100, 94, is_pct=True)
+        self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Firefox (cam görünüm) — Pasif", 70, 100, 88, is_pct=True)
         brw_hint = QLabel(
             "Not: %100 yapıldığında tarayıcı şeffaflığı ve cam araç çubuğu tamamen kapanır; sağ tık ve eklenti menüleri her modda opak kalır."
         )
@@ -2612,7 +2633,8 @@ class GlassCenterWindow(QMainWindow):
                 )
             raw_cls = kread("kwinrc", "Effect-better-blur-dx", "WindowClasses", "")
             cur_classes = [c.strip() for c in raw_cls.replace("\\n", "\n").splitlines() if c.strip()]
-            browser_set = set(BROWSER_WINDOW_CLASSES)
+            # Chromium sınıfları eski sürümlerden kalmış olabilir; her durumda listeden çıkar.
+            browser_set = set(BROWSER_WINDOW_CLASSES) | set(CHROMIUM_WINDOW_CLASSES)
             if browser_glass_on:
                 for bcls in BROWSER_WINDOW_CLASSES:
                     if bcls not in cur_classes:
