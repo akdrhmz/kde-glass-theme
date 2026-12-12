@@ -65,8 +65,10 @@ BROWSER_WINDOW_CLASSES = (
     "firefox-nightly",
     "firefox-esr",
 )
-# Chromium tabanlı tarayıcılar blur listesine de eklenmez: pencere opak kaldığı
-# için blur görünmez olur, yalnızca gereksiz GPU yükü üretir.
+# Chromium tabanlı tarayıcıların Wayland WM_CLASS değerleri küçük harflidir.
+# Bu sınıflar hiçbir zaman cam kuralına eklenmez: Wayland'de menü/eklenti
+# balonları ana pencerenin alt yüzeyi olduğundan pencere saydamlığı onları da
+# saydam yapar.
 CHROMIUM_WINDOW_CLASSES = (
     "microsoft-edge",
     "microsoft-edge-beta",
@@ -84,14 +86,180 @@ CHROMIUM_WINDOW_CLASSES = (
     "vivaldi",
     "opera",
 )
-# Yalnızca Firefox: popup'ları ayrı yüzey olduğu için pencere saydamlığı güvenli.
-# Chromium tabanlı tarayıcılar (Edge/Chrome/Chromium/Brave/Vivaldi/Opera) menü ve
-# eklenti balonlarını ana pencere yüzeyi içinde çiziyor; saydamlık onları da
-# saydam yapıyor, bu yüzden opak bırakılıyor.
-BROWSER_WMCLASS_REGEX = (
-    r"^(org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
-    r"firefox-developer-edition|firefox-nightly|firefox-esr)$"
+# XWayland'de aynı tarayıcıların WM_CLASS değeri büyük harfle başlar
+# (ör. Microsoft-edge-beta). Bu ayrım sayesinde kural yalnızca XWayland'de
+# çalışan tarayıcıları eşler; Wayland'de açılanlar opak kalır.
+CHROMIUM_X11_CLASSES = (
+    "Microsoft-edge",
+    "Microsoft-edge-beta",
+    "Microsoft-edge-dev",
+    "Microsoft-edge-stable",
+    "Google-chrome",
+    "Google-chrome-beta",
+    "Google-chrome-stable",
+    "Google-chrome-unstable",
+    "Chromium",
+    "Chromium-browser",
+    "Brave-browser",
+    "Brave-browser-beta",
+    "Vivaldi-stable",
+    "Vivaldi",
+    "Opera",
 )
+CHROMIUM_DESKTOP_IDS = (
+    "microsoft-edge.desktop",
+    "microsoft-edge-beta.desktop",
+    "microsoft-edge-dev.desktop",
+    "com.microsoft.Edge.desktop",
+    "com.microsoft.Edge.beta.desktop",
+    "com.microsoft.Edge.dev.desktop",
+    "google-chrome.desktop",
+    "google-chrome-beta.desktop",
+    "google-chrome-unstable.desktop",
+    "chromium-browser.desktop",
+    "chromium.desktop",
+    "com.google.Chrome.desktop",
+    "org.chromium.Chromium.desktop",
+    "brave-browser.desktop",
+    "brave-browser-beta.desktop",
+    "com.brave.Browser.desktop",
+    "vivaldi-stable.desktop",
+    "com.vivaldi.Vivaldi.desktop",
+    "opera.desktop",
+    "com.opera.Opera.desktop",
+)
+CHROMIUM_XWAYLAND_MARKER = THEME_STATE_DIR / "chromium-xwayland"
+CHROMIUM_XWAYLAND_STATE = THEME_STATE_DIR / "chromium-xwayland.json"
+
+FIREFOX_WMCLASS_PART = (
+    r"org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
+    r"firefox-developer-edition|firefox-nightly|firefox-esr"
+)
+
+
+def chromium_xwayland_enabled() -> bool:
+    return CHROMIUM_XWAYLAND_MARKER.is_file()
+
+
+def browser_wmclass_regex() -> str:
+    parts = FIREFOX_WMCLASS_PART
+    if chromium_xwayland_enabled():
+        # Sınıf adları yalnızca harf ve tireden oluşur; ek kaçış gerekmez.
+        parts = f"{parts}|" + "|".join(CHROMIUM_X11_CLASSES)
+    return f"^({parts})$"
+
+
+def _chromium_desktop_candidates() -> list[Path]:
+    dirs = (
+        HOME / ".local/share/applications",
+        Path("/usr/share/applications"),
+        Path("/var/lib/flatpak/exports/share/applications"),
+        HOME / ".local/share/flatpak/exports/share/applications",
+    )
+    found: dict[str, Path] = {}
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for name in CHROMIUM_DESKTOP_IDS:
+            p = d / name
+            if p.is_file():
+                found.setdefault(name, p)
+    return list(found.values())
+
+
+def _with_x11_exec(line: str) -> str:
+    cmd = line[len("Exec="):]
+    m = re.match(r"(\S+)\s*(.*)", cmd.strip())
+    if not m:
+        return line
+    exe, rest = m.group(1), m.group(2)
+    if "--ozone-platform=" in rest:
+        rest = re.sub(r"--ozone-platform=\S+", "--ozone-platform=x11", rest)
+    elif "--ozone-platform-hint=" in rest:
+        rest = re.sub(r"--ozone-platform-hint=\S+", "--ozone-platform=x11", rest)
+    else:
+        rest = f"--ozone-platform=x11 {rest}".strip()
+    return f"Exec={exe} {rest}".rstrip()
+
+
+def _refresh_desktop_database():
+    apps = HOME / ".local/share/applications"
+    if not apps.is_dir():
+        return
+    subprocess.run(
+        ["update-desktop-database", str(apps)],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def set_chromium_xwayland(enabled: bool) -> bool:
+    """Chromium tarayıcılarını XWayland'de (cam görünüm) veya Wayland'de başlatır.
+
+    XWayland'de Chromium'un menü/eklenti balonları ayrı pencere olduğu için
+    pencere saydamlığından etkilenmez; cam görünüm çalışırken popup'lar opak kalır.
+    """
+    try:
+        state = json.loads(CHROMIUM_XWAYLAND_STATE.read_text(encoding="utf-8"))
+    except Exception:
+        state = {}
+    files_state: dict[str, dict] = state.get("files", {}) or {}
+    user_apps = HOME / ".local/share/applications"
+
+    if enabled:
+        for src in _chromium_desktop_candidates():
+            dest = user_apps / src.name
+            if str(dest) in files_state and dest.is_file():
+                continue
+            created = False
+            if src != dest:
+                if not dest.is_file():
+                    try:
+                        user_apps.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, dest)
+                        created = True
+                    except OSError:
+                        continue
+            txt = dest.read_text(encoding="utf-8", errors="ignore")
+            execs = [ln for ln in txt.splitlines() if ln.startswith("Exec=")]
+            if not execs:
+                continue
+            files_state[str(dest)] = {"execs": execs, "created": created}
+            out = []
+            for ln in txt.splitlines():
+                out.append(_with_x11_exec(ln) if ln.startswith("Exec=") else ln)
+            dest.write_text("\n".join(out) + ("\n" if txt.endswith("\n") else ""), encoding="utf-8")
+        state["files"] = files_state
+        CHROMIUM_XWAYLAND_STATE.parent.mkdir(parents=True, exist_ok=True)
+        CHROMIUM_XWAYLAND_STATE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        CHROMIUM_XWAYLAND_MARKER.write_text("1\n", encoding="utf-8")
+        _refresh_desktop_database()
+        return True
+
+    for path_str, meta in files_state.items():
+        p = Path(path_str)
+        if not p.is_file():
+            continue
+        if meta.get("created"):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+            continue
+        orig = list(meta.get("execs") or [])
+        idx = 0
+        out = []
+        for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if ln.startswith("Exec=") and idx < len(orig):
+                ln = orig[idx]
+                idx += 1
+            out.append(ln)
+        p.write_text("\n".join(out) + "\n", encoding="utf-8")
+    CHROMIUM_XWAYLAND_STATE.unlink(missing_ok=True)
+    CHROMIUM_XWAYLAND_MARKER.unlink(missing_ok=True)
+    _refresh_desktop_database()
+    return False
 
 ACCENT_PRESETS = [
     ("Şeftali", "#e5966a", "#d47a4a"),
@@ -1203,6 +1371,18 @@ class GlassCenterWindow(QMainWindow):
         brw_hint.setObjectName("MutedText")
         tl.addWidget(brw_hint)
 
+        self.chromium_x11_cb = QCheckBox(
+            "Chromium tarayıcılarında cam görünüm — Edge/Chrome XWayland üzerinden "
+            "(Plasma oturumu Wayland kalır)"
+        )
+        self.chromium_x11_cb.setToolTip(
+            "Wayland'de Chromium menü ve eklenti balonları ana pencerenin alt yüzeyi olduğu için "
+            "pencere saydamlığı onları da saydam yapar. Bu seçenek tarayıcıyı XWayland'de başlatır: "
+            "cam görünüm çalışır, balonlar tamamen opak kalır. Geçiş için tarayıcıyı yeniden başlatın."
+        )
+        self.chromium_x11_cb.toggled.connect(self._on_chromium_x11_toggled)
+        tl.addWidget(self.chromium_x11_cb)
+
         # Group 3: Kvantum & GTK
         add_group_header("Kvantum & GTK Uygulamaları")
         g3 = create_aligned_grid()
@@ -1827,6 +2007,7 @@ class GlassCenterWindow(QMainWindow):
         g3_on, g4_on = read_gtk_blur_prefs()
         self.gtk3_blur_cb.setChecked(g3_on)
         self.gtk4_blur_cb.setChecked(g4_on)
+        self._set_checkbox_silent(self.chromium_x11_cb, chromium_xwayland_enabled())
 
         # Parse glass-blur durum
         blur_tool = find_tool("glass-blur")
@@ -1931,6 +2112,18 @@ class GlassCenterWindow(QMainWindow):
         cb.blockSignals(True)
         cb.setChecked(checked)
         cb.blockSignals(False)
+
+    def _on_chromium_x11_toggled(self, checked: bool):
+        # Kural, blur listesi ve masaüstü kısayolları tek yerde senkronlansın.
+        self.apply_blur_tuning()
+        if checked:
+            self.status_lbl.setText(
+                "Chromium XWayland cam görünümü açıldı. Etki için Edge/Chrome'u yeniden başlatın."
+            )
+        else:
+            self.status_lbl.setText(
+                "Chromium XWayland cam görünümü kapatıldı. Tarayıcı yeniden Wayland'de (opak) açılır."
+            )
 
     def _is_unit_active(self, unit: str) -> bool:
         try:
@@ -2583,6 +2776,8 @@ class GlassCenterWindow(QMainWindow):
         brw_inact = self.brw_opa_inact_slider.value()
         kv_opa = self.kv_opa_slider.value()
         mode = detect_active_mode()
+        if self.chromium_x11_cb.isChecked() != chromium_xwayland_enabled():
+            set_chromium_xwayland(self.chromium_x11_cb.isChecked())
         for grp in ("Effect-blur", "Effect-better-blur-dx"):
             kwrite("kwinrc", grp, "BlurStrength", bval)
             kwrite("kwinrc", grp, "NoiseStrength", nval)
@@ -2593,8 +2788,16 @@ class GlassCenterWindow(QMainWindow):
         kwrite("kwinrulesrc", "glass-blur-browsers", "opacityactiverule", 2)
         kwrite("kwinrulesrc", "glass-blur-browsers", "opacityinactiverule", 2)
         kwrite("kwinrulesrc", "glass-blur-browsers", "types", 1)
-        kwrite("kwinrulesrc", "glass-blur-browsers", "wmclass", BROWSER_WMCLASS_REGEX)
+        kwrite("kwinrulesrc", "glass-blur-browsers", "wmclass", browser_wmclass_regex())
         kwrite("kwinrulesrc", "glass-blur-browsers", "wmclassmatch", 3)
+        kwrite(
+            "kwinrulesrc",
+            "glass-blur-browsers",
+            "Description",
+            "Glass Blur — Tarayıcılar (Firefox"
+            + (" + XWayland Chromium" if chromium_xwayland_enabled() else "")
+            + ")",
+        )
         write_kvantum_opacity(mode, kv_opa)
         set_gtk_blur_state(self.gtk3_blur_cb.isChecked(), self.gtk4_blur_cb.isChecked())
         bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
@@ -2633,14 +2836,20 @@ class GlassCenterWindow(QMainWindow):
                 )
             raw_cls = kread("kwinrc", "Effect-better-blur-dx", "WindowClasses", "")
             cur_classes = [c.strip() for c in raw_cls.replace("\\n", "\n").splitlines() if c.strip()]
-            # Chromium sınıfları eski sürümlerden kalmış olabilir; her durumda listeden çıkar.
-            browser_set = set(BROWSER_WINDOW_CLASSES) | set(CHROMIUM_WINDOW_CLASSES)
+            # Wayland Chromium sınıfları hiçbir durumda eklenmez; XWayland sınıfları
+            # yalnızca cam görünüm açıkken eklenir.
+            opak_set = set(BROWSER_WINDOW_CLASSES) | set(CHROMIUM_WINDOW_CLASSES) | set(CHROMIUM_X11_CLASSES)
             if browser_glass_on:
-                for bcls in BROWSER_WINDOW_CLASSES:
+                wanted = list(BROWSER_WINDOW_CLASSES)
+                if chromium_xwayland_enabled():
+                    wanted += list(CHROMIUM_X11_CLASSES)
+                else:
+                    cur_classes = [c for c in cur_classes if c not in set(CHROMIUM_X11_CLASSES)]
+                for bcls in wanted:
                     if bcls not in cur_classes:
                         cur_classes.append(bcls)
             else:
-                cur_classes = [c for c in cur_classes if c not in browser_set]
+                cur_classes = [c for c in cur_classes if c not in opak_set]
             kwrite("kwinrc", "Effect-better-blur-dx", "WindowClasses", "\n".join(cur_classes))
         ff_changed = sync_firefox_userchrome(translucent=(bbdx and browser_glass_on))
         eff = "better_blur_dx" if bbdx else "blur"
@@ -2653,9 +2862,10 @@ class GlassCenterWindow(QMainWindow):
             check=False,
         )
         ff_note = " • Firefox CSS güncellendi (etki için Firefox'u yeniden başlat)" if ff_changed else ""
+        cr_note = " • Chromium: XWayland cam" if chromium_xwayland_enabled() else ""
         self.status_lbl.setText(
             f"Uygulandı: Blur={bval}/{nval}, Sistem=%{opa_act}/%{opa_inact}, "
-            f"Tarayıcı=%{brw_act}/%{brw_inact}, Kvantum=%{kv_opa}{ff_note}"
+            f"Tarayıcı=%{brw_act}/%{brw_inact}, Kvantum=%{kv_opa}{ff_note}{cr_note}"
         )
         self.refresh_state()
 

@@ -79,13 +79,21 @@ fi
 BASE_WINDOW_CLASSES=$'systemsettings\norg.kde.kcmshell6\nkcmshell6\norg.kde.discover\nplasma-discover\norg.kde.plasma-systemmonitor\nplasma-systemmonitor\norg.kde.kinfocenter\nkinfocenter\norg.kde.plasma-welcome\nplasma-welcome\norg.kde.elisa\nelisa\norg.kde.kcalc\nkcalc\norg.gtk.WidgetFactory\ngtk3-widget-factory\norg.gtk.WidgetFactory4\ngtk4-widget-factory\ncom.github.tchx84.Flatseal\ncom.usebottles.bottles\nnet.lutris.Lutris\ncom.mattjakeman.ExtensionManager\nio.missioncenter.MissionCenter\nnet.nokyan.Resources\norg.gnome.DiskUtility\norg.gnome.Nautilus\nnautilus\norg.gnome.TextEditor\norg.gnome.Calculator\norg.gnome.Tweaks\norg.gnome.Boxes\norg.gnome.Software\norg.gnome.Calendar\norg.gnome.Clocks\norg.gnome.Weather\norg.gnome.Loupe\norg.gnome.Papers\norg.gnome.Evince\norg.gnome.FileRoller\norg.gnome.baobab\npavucontrol\norg.pulseaudio.pavucontrol\nblueman-manager\nnm-connection-editor\nvirt-manager\ngparted\ngimp\ngimp-3.0\norg.gimp.GIMP\norg.inkscape.Inkscape\nlibreoffice-startcenter\nlibreoffice-writer\nlibreoffice-calc\nlibreoffice-impress\ntransmission-gtk\nio.bassi.Amberol\nde.haeckerfelix.Fragments\nio.gitlab.adhami3310.Impression\ncom.rafaelmardojai.Blanket\norg.nickvision.tubeconverter\ncom.github.wwmm.easyeffects\ntimeshift-gtk\nsynaptic\npamac-manager'
 # Firefox draws its popups as separate surfaces, so window alpha is safe there.
 # Chromium-family browsers render menus/extension bubbles inside the toplevel
-# surface, so any window opacity also makes those popups translucent. Keep the
-# whole Chromium family opaque instead (see CHROMIUM_BROWSER_CLASSES).
+# surface on native Wayland, so window opacity would also make those popups
+# translucent. They stay opaque unless the theme center enables the XWayland
+# mode (marker file), where popups are separate windows and remain opaque.
 BROWSER_WINDOW_CLASSES=$'org.mozilla.firefox\norg.mozilla.firefox-beta\nfirefox\nfirefox-beta\nfirefox-developer-edition\nfirefox-nightly\nfirefox-esr'
 CHROMIUM_BROWSER_CLASSES=$'microsoft-edge\nmicrosoft-edge-beta\nmicrosoft-edge-dev\nmicrosoft-edge-stable\ngoogle-chrome\ngoogle-chrome-beta\ngoogle-chrome-stable\ngoogle-chrome-unstable\nchromium\nchromium-browser\nbrave-browser\nbrave-browser-beta\nvivaldi-stable\nvivaldi\nopera'
+# XWayland (X11) WM_CLASS values of the same browsers start with a capital letter.
+CHROMIUM_X11_CLASSES=$'Microsoft-edge\nMicrosoft-edge-beta\nMicrosoft-edge-dev\nMicrosoft-edge-stable\nGoogle-chrome\nGoogle-chrome-beta\nGoogle-chrome-stable\nGoogle-chrome-unstable\nChromium\nChromium-browser\nBrave-browser\nBrave-browser-beta\nVivaldi-stable\nVivaldi\nOpera'
 EXTRA_CLASSES_FILE="$STATE_DIR/extra-classes"
 THEME_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme"
+CHROMIUM_XWAYLAND_MARKER="$THEME_STATE_DIR/chromium-xwayland"
 BLUR_PREFS_FILE="$THEME_STATE_DIR/blur-prefs.json"
+
+chromium_xwayland_enabled() {
+    [[ -f "$CHROMIUM_XWAYLAND_MARKER" ]]
+}
 
 browser_glass_enabled() {
     local act inact
@@ -101,6 +109,9 @@ build_window_classes() {
         printf '%s\n' "$BASE_WINDOW_CLASSES"
         if browser_glass_enabled; then
             printf '%s\n' "$BROWSER_WINDOW_CLASSES"
+            if chromium_xwayland_enabled; then
+                printf '%s\n' "$CHROMIUM_X11_CLASSES"
+            fi
         fi
         if [[ -f "$EXTRA_CLASSES_FILE" ]]; then
             cat "$EXTRA_CLASSES_FILE"
@@ -482,14 +493,28 @@ cfg["glass-blur-apps"] = {
     "wmclassmatch": "3",
 }
 
+xwayland_marker = os.path.expanduser("~/.local/state/glass-theme/chromium-xwayland")
+chromium_x11 = os.path.exists(xwayland_marker)
+firefox_part = (r"org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
+                r"firefox-developer-edition|firefox-nightly|firefox-esr")
+if chromium_x11:
+    firefox_part += ("|Microsoft-edge|Microsoft-edge-beta|Microsoft-edge-dev|Microsoft-edge-stable"
+                     "|Google-chrome|Google-chrome-beta|Google-chrome-stable|Google-chrome-unstable"
+                     "|Chromium|Chromium-browser|Brave-browser|Brave-browser-beta"
+                     "|Vivaldi-stable|Vivaldi|Opera")
+browser_desc = "Glass Blur — Tarayıcılar (Firefox"
+if chromium_x11:
+    browser_desc += " + XWayland Chromium"
+browser_desc += ")"
+
 cfg["glass-blur-browsers"] = {
-    "Description": "Glass Blur — Tarayıcılar (yalnızca Firefox; Chromium tabanlılar opak kalır)",
+    "Description": browser_desc,
     "opacityactive": brw_act,
     "opacityactiverule": "2",
     "opacityinactive": brw_inact,
     "opacityinactiverule": "2",
     "types": "1",
-    "wmclass": r"^(org\\.mozilla\\.firefox|org\\.mozilla\\.firefox-beta|firefox|firefox-beta|firefox-developer-edition|firefox-nightly|firefox-esr)$",
+    "wmclass": "^(" + firefox_part.replace("\\", "\\\\") + ")$",
     "wmclassmatch": "3",
 }
 
