@@ -373,9 +373,10 @@ def read_kvantum_opacity(mode: str) -> int:
 def glass_preset_values(mode: str):
     dark = mode == "koyu"
     return {
-        "hafif": (11, 2, 90, 86, 96, 92, 82 if dark else 86),
-        "dengeli": (15, 3, 80, 74, 94, 88, 68 if dark else 76),
-        "yogun": (15, 4, 72, 66, 86, 80, 60 if dark else 68),
+        # blur, noise, sistem (akt/pas), tarayıcı (akt/pas), kvantum, ek cam (akt/pas)
+        "hafif": (11, 2, 90, 86, 96, 92, 82 if dark else 86, 96, 93),
+        "dengeli": (15, 3, 80, 74, 94, 88, 68 if dark else 76, 92, 88),
+        "yogun": (15, 4, 72, 66, 86, 80, 60 if dark else 68, 86, 82),
     }
 
 
@@ -391,6 +392,8 @@ def detect_active_blur_preset(mode: str) -> str | None:
             int(kread("kwinrulesrc", "glass-blur-browsers", "opacityactive", "94")),
             int(kread("kwinrulesrc", "glass-blur-browsers", "opacityinactive", "88")),
             read_kvantum_opacity(mode),
+            int(kread("kwinrulesrc", "glass-blur-extra", "opacityactive", "92")),
+            int(kread("kwinrulesrc", "glass-blur-extra", "opacityinactive", "88")),
         )
     except ValueError:
         return None
@@ -2948,7 +2951,7 @@ class GlassCenterWindow(QMainWindow):
 
     def apply_glass_preset(self, preset_id: str):
         presets = glass_preset_values(detect_active_mode())
-        b, n, sa, si, ba, bi, kv = presets.get(preset_id, presets["dengeli"])
+        b, n, sa, si, ba, bi, kv, ea, ei = presets.get(preset_id, presets["dengeli"])
         self.blur_slider.setValue(b)
         self.noise_slider.setValue(n)
         self.sys_opa_act_slider.setValue(sa)
@@ -2956,6 +2959,8 @@ class GlassCenterWindow(QMainWindow):
         self.brw_opa_act_slider.setValue(ba)
         self.brw_opa_inact_slider.setValue(bi)
         self.kv_opa_slider.setValue(kv)
+        self.extra_opa_act_slider.setValue(ea)
+        self.extra_opa_inact_slider.setValue(ei)
         self.gtk4_blur_cb.setChecked(True)
         self.apply_blur_tuning()
 
