@@ -31,18 +31,15 @@
       <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.04"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-    <clipPath id="tileClip"><rect x="72" y="72" width="880" height="880" rx="200"/></clipPath>
     <clipPath id="glassClip"><rect x="244" y="300" width="536" height="392" rx="44"/></clipPath>
   </defs>
 
-  <g clip-path="url(#tileClip)">
-    <rect x="72" y="72" width="880" height="880" fill="url(#tile)"/>
-    <rect x="72" y="420" width="880" height="532" fill="url(#dusk)"/>
-    <circle cx="512" cy="668" r="300" fill="url(#glow)"/>
-    <circle cx="512" cy="668" r="150" fill="url(#sun)"/>
-    <circle cx="512" cy="668" r="96" fill="#f7c79e" opacity="0.85"/>
-    <rect x="72" y="700" width="880" height="6" fill="#ffd9b8" opacity="0.25"/>
-  </g>
+  <rect x="72" y="72" width="880" height="880" rx="200" fill="url(#tile)"/>
+  <rect x="72" y="420" width="880" height="532" rx="200" fill="url(#dusk)"/>
+  <circle cx="512" cy="668" r="300" fill="url(#glow)"/>
+  <circle cx="512" cy="668" r="150" fill="url(#sun)"/>
+  <circle cx="512" cy="668" r="96" fill="#f7c79e" opacity="0.85"/>
+  <rect x="72" y="700" width="880" height="6" fill="#ffd9b8" opacity="0.25"/>
 
   <rect x="252" y="318" width="536" height="392" rx="44" fill="#000000" opacity="0.28"/>
 
