@@ -947,11 +947,11 @@
 <use width="100%" x="0" y="0" height="100%" xlink:href="#floating-tab-toggled-bottomleft" id="tabBarFrame-normal-bottomleft" transform="matrix(0,-1,1,0,-878,1086.5001)"/>
 <g style="fill-rule:evenodd" id="tooltip-shadow-top" transform="translate(354,-38)">
 <path style="opacity:.3;fill:url(#linearGradient4963)" id="path4959" d="m 17.5005,877 0,3 58,0 0,-3 z "/>
-<path style="fill:#474d5d" id="path4961" d="m 17.5,879 0,3 58,0 0,-3 z"/>
+<path style="fill:#474d5d;fill-opacity:0.30" id="path4961" d="m 17.5,879 0,3 58,0 0,-3 z"/>
 </g>
 <path style="fill:#b74aff" id="tooltip-shadow-hint-top" d="m 399.5,839 h 2.5 v 2 h -2.5 z"/>
 <g style="fill-rule:evenodd">
-<g style="fill:#474d5d">
+<g style="fill:#eef2f6">
 <path id="tooltip-normal-left" d="m 371.5,917 5,0 0,48 -5,0 z"/>
 <path id="tooltip-normal-topleft" d="m 376.5,911.9999 -4.9989,0 -.001,5 5,0 z "/>
 <path id="tooltip-normal-top" d="m 424.5,912 0,5 -48,0 v -5 Z "/>
@@ -964,19 +964,19 @@
 </g>
 <g id="tooltip-shadow-left" transform="translate(354,-38)">
 <path style="opacity:.4;fill:url(#linearGradient4953)" id="tooltip-shadow-left0" d="m 12.5005,882 0,60 5,0 0,-60 z "/>
-<path style="fill:#474d5d" id="path4968" d="m 14.5,882 0,60 3,0 0,-60 z"/>
+<path style="fill:#474d5d;fill-opacity:0.30" id="path4968" d="m 14.5,882 0,60 3,0 0,-60 z"/>
 </g>
 </g>
 <path style="fill:#b74aff" id="tooltip-shadow-hint-left" d="m 366.5,873 v -2.5 h 2 v 2.5 z"/>
 <g style="fill-rule:evenodd" id="tooltip-shadow-right" transform="translate(354,-38)">
 <path style="opacity:.48;fill:url(#linearGradient4957)" id="tooltip-shadow-right0" d="m 75.5003,882 0,60 5,0 0,-60 z "/>
-<path style="fill:#474d5d" id="path4982" d="m 75.5003,882 0,60 1.9997,0 0,-60 z "/>
+<path style="fill:#474d5d;fill-opacity:0.30" id="path4982" d="m 75.5003,882 0,60 1.9997,0 0,-60 z "/>
 </g>
 <path style="fill:#b74aff" id="tooltip-shadow-hint-right" d="m 431.5,873 v -2.5 h 3 v 2.5 z"/>
 <g style="fill-rule:evenodd">
 <g id="tooltip-shadow-bottom" transform="translate(354,-38)">
 <path style="opacity:.58;fill:url(#linearGradient4945)" id="tooltip-shadow-bottom0" d="m 17.5005,942 0,5 58,0 0,-5 z "/>
-<path style="fill:#474d5d" id="path4990" d="m 17.5,942 0,2 58,0 0,-2 z"/>
+<path style="fill:#474d5d;fill-opacity:0.30" id="path4990" d="m 17.5,942 0,2 58,0 0,-2 z"/>
 </g>
 <g id="menu-shadow-bottom" transform="matrix(1,0,0,1.4,0,-342.4)">
 <path style="opacity:.18;fill:url(#linearGradient6750-7)" id="menu-shadow-bottom0" d="m 17.50045,856 v 5.71429 h 58 V 856 Z"/>
@@ -990,19 +990,19 @@
 <g style="fill-rule:evenodd">
 <g id="tooltip-shadow-topleft" transform="translate(354,-38)">
 <path style="opacity:.28;fill:url(#radialGradient4966)" id="tooltip-shadow-topleft0" d="m 12.50035,877 1e-4,5 5,-10e-5 0,-5 z"/>
-<path style="fill:#474d5d" id="path4998" d="m 14.5,879 6e-5,3 3,-6e-5 0,-3 z"/>
+<path style="fill:#474d5d;fill-opacity:0.30" id="path4998" d="m 14.5,879 6e-5,3 3,-6e-5 0,-3 z"/>
 </g>
 <g id="tooltip-shadow-topright" transform="translate(354,-38)">
 <path style="opacity:.43;fill:url(#radialGradient4962)" id="tooltip-shadow-topright0" d="m 75.5005,877 0,5 5,0 0,-5 z "/>
-<path style="fill:#474d5d" id="path5004" d="m 75.5005,879 0,3 2,0 0,-3 z "/>
+<path style="fill:#474d5d;fill-opacity:0.30" id="path5004" d="m 75.5005,879 0,3 2,0 0,-3 z "/>
 </g>
 <g id="tooltip-shadow-bottomleft" transform="translate(354,-38)">
 <path style="opacity:.48;fill:url(#radialGradient4949)" id="tooltip-shadow-bottomleft0" d="m 12.50045,942 0,5 5,0 -5e-4,-5 z"/>
-<path style="fill:#474d5d" id="path5010" d="m 14.5,942 0,2 3,0 0,-2 z"/>
+<path style="fill:#474d5d;fill-opacity:0.30" id="path5010" d="m 14.5,942 0,2 3,0 0,-2 z"/>
 </g>
 <g id="tooltip-shadow-bottomright" transform="translate(354,-38)">
 <path style="opacity:.48;fill:url(#radialGradient4940)" id="tooltip-shadow-bottomright0" d="m 75.5005,942 0,5 5,0 0,-5 z "/>
-<path style="fill:#474d5d" id="path5016" d="m 75.5005,942 .0001,2 2,0 0,-2 z "/>
+<path style="fill:#474d5d;fill-opacity:0.30" id="path5016" d="m 75.5005,942 .0001,2 2,0 0,-2 z "/>
 </g>
 </g>
 <g id="scrollbarslider-focused-topright" transform="matrix(0.75,0,0,1.0341089,-117.24949,404.85716)">
