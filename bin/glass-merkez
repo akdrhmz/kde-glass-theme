@@ -377,6 +377,10 @@ def glass_preset_values(mode: str):
         "hafif": (11, 2, 90, 86, 96, 92, 82 if dark else 86, 96, 93),
         "dengeli": (15, 3, 80, 74, 94, 88, 68 if dark else 76, 92, 88),
         "yogun": (15, 4, 72, 66, 86, 80, 60 if dark else 68, 86, 82),
+        "opak": (1, 0, 100, 100, 100, 100, 95, 100, 100),
+        "pil": (8, 1, 86, 80, 96, 92, 82 if dark else 86, 96, 93),
+        "odak": (12, 2, 86, 80, 100, 100, 76 if dark else 82, 100, 100),
+        "gece": (15, 5, 65, 60, 80, 74, 50, 80, 74),
     }
 
 
@@ -1279,6 +1283,10 @@ class GlassCenterWindow(QMainWindow):
             ("hafif", "Hafif Cam"),
             ("dengeli", "Dengeli"),
             ("yogun", "Yoğun Cam"),
+            ("opak", "Opak"),
+            ("pil", "Pil Dostu"),
+            ("odak", "Odak/Ofis"),
+            ("gece", "Gece"),
         ):
             pbtn = QPushButton(p_label)
             pbtn.setObjectName("PresetButton")
@@ -1363,8 +1371,8 @@ class GlassCenterWindow(QMainWindow):
         # Group 2: KWin Window Opacity Rules
         add_group_header("Pencere Opaklığı (Sistem & Tarayıcılar)")
         g2 = create_aligned_grid()
-        self.sys_opa_act_slider = add_slider(g2, 0, "sys_act", "Sistem Uygulamaları — Aktif", 65, 98, 80, is_pct=True)
-        self.sys_opa_inact_slider = add_slider(g2, 1, "sys_inact", "Sistem Uygulamaları — Pasif", 60, 96, 74, is_pct=True)
+        self.sys_opa_act_slider = add_slider(g2, 0, "sys_act", "Sistem Uygulamaları — Aktif", 65, 100, 80, is_pct=True)
+        self.sys_opa_inact_slider = add_slider(g2, 1, "sys_inact", "Sistem Uygulamaları — Pasif", 60, 100, 74, is_pct=True)
         self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Tarayıcılar (Firefox/Chromium) — Aktif", 75, 100, 94, is_pct=True)
         self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Tarayıcılar (Firefox/Chromium) — Pasif", 70, 100, 88, is_pct=True)
         brw_hint = QLabel(
@@ -1387,7 +1395,7 @@ class GlassCenterWindow(QMainWindow):
         tl.addWidget(self.chromium_x11_cb)
 
         self.extra_opa_act_slider = add_slider(g2, 4, "extra_act", "Ek cam uygulamaları — Aktif", 65, 100, 92, is_pct=True)
-        self.extra_opa_inact_slider = add_slider(g2, 5, "extra_inact", "Ek cam uygulamaları — Pasif", 60, 98, 88, is_pct=True)
+        self.extra_opa_inact_slider = add_slider(g2, 5, "extra_inact", "Ek cam uygulamaları — Pasif", 60, 100, 88, is_pct=True)
         extra_hint = QLabel(
             "Uygulamalar sayfasındaki \"Özel Uygulamaya Buzlu Cam Ekle\" listesine yazılan sınıflar bu opaklıkla cam olur "
             "(ör. ONLYOFFICE, ai.storyteller.artcraft-launcher). %100 yapılırsa o uygulamalar opak kalır."
@@ -2000,8 +2008,8 @@ class GlassCenterWindow(QMainWindow):
             opa_inact = int(kread("kwinrulesrc", "glass-blur-apps", "opacityinactive", "74"))
         except ValueError:
             opa_inact = 74
-        self.sys_opa_act_slider.setValue(max(65, min(98, opa_act)))
-        self.sys_opa_inact_slider.setValue(max(60, min(96, opa_inact)))
+        self.sys_opa_act_slider.setValue(max(65, min(100, opa_act)))
+        self.sys_opa_inact_slider.setValue(max(60, min(100, opa_inact)))
         try:
             brw_act = int(kread("kwinrulesrc", "glass-blur-browsers", "opacityactive", "94"))
         except ValueError:
@@ -2021,7 +2029,7 @@ class GlassCenterWindow(QMainWindow):
         except ValueError:
             ext_inact = 88
         self.extra_opa_act_slider.setValue(max(65, min(100, ext_act)))
-        self.extra_opa_inact_slider.setValue(max(60, min(98, ext_inact)))
+        self.extra_opa_inact_slider.setValue(max(60, min(100, ext_inact)))
         kv_def = 68 if mode == "koyu" else 76
         if "kvantum" in self._slider_rows:
             self._slider_rows["kvantum"]["default"] = kv_def
@@ -2583,7 +2591,15 @@ class GlassCenterWindow(QMainWindow):
 
         menu.addSeparator()
         self.tray_preset_actions = {}
-        for pid, lbl in (("hafif", "Hafif Cam"), ("dengeli", "Dengeli Cam"), ("yogun", "Yoğun Cam")):
+        for pid, lbl in (
+            ("hafif", "Hafif Cam"),
+            ("dengeli", "Dengeli Cam"),
+            ("yogun", "Yoğun Cam"),
+            ("opak", "Opak (cam kapalı)"),
+            ("pil", "Pil Dostu"),
+            ("odak", "Odak / Ofis"),
+            ("gece", "Gece"),
+        ):
             act = QAction(lbl, menu)
             act.setCheckable(True)
             act.triggered.connect(lambda _c, p=pid: self.apply_glass_preset(p))
@@ -2620,7 +2636,15 @@ class GlassCenterWindow(QMainWindow):
         if self.tray_icon is None:
             return
         mode_labels = {"koyu": "Glass Koyu", "acik": "Glass Açık", "alacakaranlik": "Glass Alacakaranlık"}
-        preset_labels = {"hafif": "Hafif Cam", "dengeli": "Dengeli Cam", "yogun": "Yoğun Cam"}
+        preset_labels = {
+            "hafif": "Hafif Cam",
+            "dengeli": "Dengeli Cam",
+            "yogun": "Yoğun Cam",
+            "opak": "Opak (cam kapalı)",
+            "pil": "Pil Dostu",
+            "odak": "Odak / Ofis",
+            "gece": "Gece",
+        }
         for mid, act in self.tray_mode_actions.items():
             act.blockSignals(True)
             act.setChecked(mid == mode)
