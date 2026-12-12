@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Qt/Plasma güncellemesi açık oturum sırasında uygulandıysa plasmashell hâlâ
+# silinmiş (eski) kütüphaneleri kullanıyordur. Bu durumda yeni ABI'li bir QML
+# eklentisi yüklenince plasmashell çökebilir. Bu betik durumu tespit edip
+# oturumu yeniden başlatmayı önerir.
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme"
+STAMP="$STATE_DIR/restart-check-stamp"
+
+usage() {
+    cat <<EOF
+Kullanım: glass-restart-check [--test]
+
+  (seçeneksiz)  Gerekliyse "yeniden başlat" bildirimi gönderir
+  --test        Durumu kontrol etmeden örnek bildirim gönderir
+EOF
+}
+
+notify_restart() {
+    command -v notify-send >/dev/null 2>&1 || return 0
+    notify-send -a "Glass Tema Merkezi" -u normal -i system-software-update \
+        "Yeniden başlatma önerilir" \
+        "Qt/Plasma güncellenmiş görünüyor; açık oturum eski kütüphanelerle çalışıyor. Oturumu kapatıp açın ya da: systemctl --user restart plasma-plasmashell.service" \
+        >/dev/null 2>&1 || true
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --test) notify_restart; exit 0 ;;
+esac
+
+pid="$(pgrep -x plasmashell 2>/dev/null | head -1 || true)"
+[[ -n "${pid:-}" ]] || exit 0
+
+stale=false
+
+# 1) plasmashell çalıştırılabilir dosyası diskte değiştirilmiş mi?
+exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+if [[ "$exe" == *"(deleted)"* ]]; then
+    stale=true
+fi
+
+# 2) Süreçte eşlenmiş Qt/Plasma/KF6 kütüphanelerinden silinmiş olan var mı?
+if ! $stale && grep -qE '/(libQt6|libplasma|libKF6)[^ ]* \(deleted\)' "/proc/$pid/maps" 2>/dev/null; then
+    stale=true
+fi
+
+$stale || exit 0
+
+# Aynı plasmashell süreci için günde en fazla bir bildirim gönder.
+mkdir -p "$STATE_DIR"
+stamp="$(printf '%s:%s' "$pid" "$(date +%Y%m%d)")"
+if [[ -f "$STAMP" ]] && [[ "$(cat "$STAMP" 2>/dev/null || true)" == "$stamp" ]]; then
+    exit 0
+fi
+printf '%s\n' "$stamp" > "$STAMP"
+notify_restart

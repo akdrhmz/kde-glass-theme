@@ -766,7 +766,7 @@ say "3/8 tema-degistir, glass-login-uygula, güncelleme denetleyici ve Glass Tem
 install -m 755 "$REPO_DIR/bin/tema-degistir" "$HOME/.local/bin/tema-degistir"
 install -m 755 "$REPO_DIR/bin/glass-login-uygula" "$HOME/.local/bin/glass-login-uygula"
 install -m 755 "$REPO_DIR/bin/glass-merkez" "$HOME/.local/bin/glass-merkez"
-for tool in glass-guncelleme-kontrol glass-zamanli-tema glass-duvarkagidi-esitle glass-simge-renk glass-shell-guncelle; do
+for tool in glass-guncelleme-kontrol glass-restart-check glass-zamanli-tema glass-duvarkagidi-esitle glass-simge-renk glass-shell-guncelle; do
     if [[ -f "$REPO_DIR/bin/$tool" ]]; then
         install -m 755 "$REPO_DIR/bin/$tool" "$HOME/.local/bin/$tool"
     fi
@@ -792,6 +792,7 @@ fi
 if [[ -d "$REPO_DIR/extras/systemd" ]]; then
     mkdir -p "$CONFIG_HOME/systemd/user"
     for unit in glass-update-check.service glass-update-check.timer \
+        glass-restart-check.service glass-restart-check.timer \
         glass-daynight.service glass-daynight.timer \
         glass-wallpaper-watch.path glass-wallpaper-watch.service \
         glass-shell-refresh.service; do
@@ -800,6 +801,7 @@ if [[ -d "$REPO_DIR/extras/systemd" ]]; then
     if $USER_SYSTEMD; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
         systemctl --user enable --now glass-update-check.timer >/dev/null 2>&1 || true
+        systemctl --user enable --now glass-restart-check.timer >/dev/null 2>&1 || true
         if systemctl --user enable glass-shell-refresh.service >/dev/null 2>&1; then
             rm -f -- "$CONFIG_HOME/autostart/glass-shell-refresh.desktop"
             record "kullanıcı systemd" "birimler kuruldu"

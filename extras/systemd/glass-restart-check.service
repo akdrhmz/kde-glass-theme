@@ -1,0 +1,8 @@
+[Unit]
+Description=Glass — Qt/Plasma güncellemesi sonrası yeniden başlatma denetimi
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/glass-restart-check
+Nice=10
