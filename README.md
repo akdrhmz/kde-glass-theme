@@ -1,12 +1,14 @@
 # KDE Plasma 6 Glass Tema Paketi (`Glass Koyu` / `Glass Açık` / `Glass Alacakaranlık`)
 
-Fedora ve diğer KDE Plasma 6 dağıtımları için hazırlanmış, **yeni veya iş bilgisayarında tek komutla birebir aynı masaüstü görünümünü kuran** bütünleşik buzlu cam tema ve widget paketi.
+Fedora ve diğer KDE Plasma 6 dağıtımları için hazırlanmış **bütünleşik buzlu cam tema ve widget paketi**. Tek komutla renk şemaları, paneller, plasmoidler, giriş/kapanış ekranları, simgeler, duvar kağıdı ve isteğe bağlı Better Blur DX kurulur; hem yeni kurulmuş bir makinede hem de mevcut Plasma 6 oturumunda aynı görünüm elde edilir.
+
+**Gereksinimler:** KDE Plasma 6 (KWin 6) ve grafik oturum (Wayland önerilir). Fedora'da `dnf5`, diğer dağıtımlarda `apt`/`pacman`/`zypper` kullanılır. Root yetkisi yalnız paket kurulumu ile giriş ekranı adımında `sudo`/polkit ile istenir; geri kalan her şey kullanıcı ev dizinine kurulur ve `./yedekle.sh` ile yedeklenebilir.
 
 ---
 
-## Yeni / İş Bilgisayarında Tek Komutla Kurulum (Fedora KDE Plasma 6)
+## Tek Komutla Kurulum (Fedora KDE Plasma 6)
 
-Sistem uygulamaları bulanıklığı (Better Blur DX) dahil **birebir tam kurulum** için:
+Sistem uygulamaları bulanıklığı (Better Blur DX) dahil **tam kurulum** için:
 
 ```bash
 git clone https://github.com/akdrhmz/kde-glass-theme.git
@@ -37,7 +39,7 @@ cd kde-glass-theme
 | `./kur.sh --blur` | **Better Blur DX** + Sistem Ayarları (`kcmshell6` dahil) / Keşfet / Sistem Gözlemcisi / Bilgi Merkezi / Elisa / KCalc / Firefox / **GTK3 & GTK4/Libadwaita** buzlu camı ve otomatik KWin güncelleme izleyicisini (`glass-blur`) kurar. Chromium tabanlı tarayıcılar (Edge/Chrome/Brave/Vivaldi/Opera) Wayland'de opak bırakılır: menü ve eklenti balonlarını ana pencere alt yüzeyi olarak çizdikleri için pencere saydamlığı onları da saydam yapar. Tema Merkezi'ndeki **「Chromium tarayıcılarında cam görünüm — XWayland」** anahtarı açıldığında tarayıcı kısayolları `--ozone-platform=x11` ile başlatılır; Plasma oturumu Wayland kalırken pencere cam görünüm kazanır ve balonlar opak kalır (XWayland'de balonlar ayrı penceredir). Anahtar kapalıyken her şey Wayland'de çalışır. Tarayıcı opaklığı tek ayarla yönetilir: **Tarayıcılar (Firefox/Chromium)** slider'ı Firefox'u ve anahtar açıksa XWayland Chromium'u birlikte kapsar. **Hiçbir depo etkinleştirmez:** kurulu uyumlu paket veya doğrulanmış kaynak revizyonu kullanılır |
 | `./kur.sh --blur-copr` | Aynı Blur adımı; Fedora COPR deposunu **yalnız bu açık seçimle** etkinleştirerek RPM kurar |
 | `./kur.sh --hepsi` | Ana paketin tümünü tek seferde kurar (`--deps` + `--panel` + `--login`) |
-| `./kur.sh --hepsi --blur` | Ana paket + **Better Blur DX** dahil her şeyi birebir kurar |
+| `./kur.sh --hepsi --blur` | Ana paket + **Better Blur DX** dahil her şeyi tam kurar |
 
 ---
 
@@ -164,3 +166,13 @@ tema-degistir toggle
 ./yedekle.sh
 git add -A && git commit -m "Tema güncellemesi" && git push
 ```
+
+---
+
+## Lisans & Katkı
+
+Bu depo herkese açıktır: **kurup kullanabilir, kendi sistemine uyarlayabilir, çatalayabilirsin.** Ticari yeniden dağıtım/satış için önce [`info@kadirhamza.com`](mailto:info@kadirhamza.com) ile iletişime geç.
+
+- Hata ve öneriler: [GitHub Issues](https://github.com/akdrhmz/kde-glass-theme/issues)
+- Paket içindeki üçüncü taraf bileşenler (Better Blur DX — `xarblu/kwin-effects-better-blur-dx`, AppGrid, Fluent ikonlar, Bibata imleçler, Fancy Tasks NG, KDE Plasma bileşenleri) kendi lisansları altındadır.
+- Garanti verilmez: kurulum öncesi `./yedekle.sh` ile ayarlarını yedekle.

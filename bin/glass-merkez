@@ -68,7 +68,7 @@ APP_NAME = "Glass Tema Merkezi"
 APP_TAGLINE = "KDE Plasma 6 buzlu cam masaüstü — tema, panel, giriş ekranı ve Better Blur DX yönetimi"
 APP_REPO_URL = "https://github.com/akdrhmz/kde-glass-theme"
 APP_CONTACT_MAIL = "info@kadirhamza.com"
-APP_LICENSE = "Özel kullanım — kaynak kod açık, ticari yeniden dağıtım için iletişim"
+APP_LICENSE = "Açık kaynak · kurmak, kullanmak ve uyarlamak serbest; ticari yeniden dağıtım için iletişim"
 
 
 def app_version() -> str:
