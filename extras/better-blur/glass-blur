@@ -24,6 +24,37 @@ BUILD_DEPS=(
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# Yetki yükseltme: kdesu → pkexec → sudo.
+# pkexec, QProcess/uygulama içi çağrılarda (kontrol terminali yokken)
+# "Error creating textual authentication agent" ile durabiliyor; kdesu durmuyor.
+priv_run() {
+    local printable="$*"
+    if [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] && have kdesu; then
+        echo "==> Yetki istemi açılıyor (kdesu): $printable"
+        kdesu -c "$printable"
+        return $?
+    fi
+    if have pkexec; then
+        echo "==> Yetki istemi açılıyor (pkexec): $printable"
+        pkexec bash -c "$printable"
+        return $?
+    fi
+    if have sudo; then
+        if [[ -t 0 ]]; then
+            echo "==> sudo parolası istenecek: $printable"
+            sudo bash -c "$printable"
+            return $?
+        fi
+        if sudo -n true 2>/dev/null; then
+            echo "==> Parolasız sudo ile: $printable"
+            sudo -n bash -c "$printable"
+            return $?
+        fi
+    fi
+    echo "HATA: Yetki istemi başlatılamadı; terminalden çalıştır: sudo $printable" >&2
+    return 1
+}
+
 KWIN_BIN=""
 KWIN_VARIANT=""
 KWIN_PLUGIN_NAMESPACE=kwin
@@ -681,7 +712,7 @@ install_from_copr() {
         return 1
     fi
     echo "==> Fedora COPR (infinality/kwin-effects-better-blur-dx) açık seçimle etkinleştirilip kuruluyor..."
-    pkexec bash -c 'dnf5 copr enable -y infinality/kwin-effects-better-blur-dx && dnf5 install -y kwin-effects-better-blur-dx' || return 1
+    priv_run 'dnf5 copr enable -y infinality/kwin-effects-better-blur-dx && dnf5 install -y kwin-effects-better-blur-dx' || return 1
     rpm_matches_kwin
 }
 
@@ -707,7 +738,7 @@ install_build_deps() {
     local -a packages
     mapfile -t packages <<< "$missing"
     echo "==> Eksik Better Blur DX derleme paketleri kuruluyor: ${packages[*]}"
-    if ! pkexec dnf5 install -y "${packages[@]}"; then
+    if ! priv_run dnf5 install -y "${packages[@]}"; then
         echo "HATA: Paket kurulumu tamamlanmadı. Fedora terminalinden: sudo dnf5 install ${packages[*]}" >&2
         return 1
     fi
@@ -1009,7 +1040,7 @@ cmd_guncelle() {
     require_current_kwin_session || return 1
     echo "==> KWin ($kver) için Better Blur DX güncelleniyor..."
     if ! rpm_matches_kwin && have dnf5 && rpm -q kwin-effects-better-blur-dx >/dev/null 2>&1; then
-        pkexec dnf5 upgrade -y --refresh kwin-effects-better-blur-dx || \
+        priv_run dnf5 upgrade -y --refresh kwin-effects-better-blur-dx || \
             echo "UYARI: COPR paketi güncellenemedi; mevcut paket denenecek." >&2
         require_current_kwin_session || return 1
     fi

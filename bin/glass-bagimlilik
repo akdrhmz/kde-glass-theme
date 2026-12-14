@@ -23,7 +23,8 @@ have() { command -v "$1" >/dev/null 2>&1; }
 MANIFEST=(
     "paket|python3-pyqt6|python3-pyqt6|zorunlu|Glass Tema Merkezi arayüzü (PyQt6)"
     "paket|kvantum|kvantum|zorunlu|Kvantum cam teması motoru"
-    "arac|pkexec|polkit|zorunlu|Paket kurulumu için yetki istemi"
+    "arac|kdesu|kf6-kdesu|onerilen|Grafik parola istemi (pkexec çalışmazsa kullanılır)"
+    "arac|pkexec|polkit|onerilen|Polkit ile yetki istemi"
     "paket|breeze-gtk|breeze-gtk|onerilen|GTK uygulamalarında Breeze görünümü"
     "paket|cava|cava|onerilen|Panel ses görselleştiricisi"
     "paket|gettext|gettext|onerilen|Çeviri derleme (msgfmt)"
@@ -211,6 +212,39 @@ missing_packages() {
     printf '%s\n' "${out[@]}" | awk '!seen[$0]++'
 }
 
+# Yetki yükseltme: kdesu (KDE grafik parola penceresi) → pkexec → sudo
+# pkexec, QProcess gibi kontrol terminali olmayan bağlamlarda
+# "Error creating textual authentication agent" verip durabiliyor; kdesu vermiyor.
+priv_dnf() {
+    local printable
+    printable="$DNF $*"
+    if [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]] && have kdesu; then
+        echo "==> Yetki istemi açılıyor (kdesu): $printable"
+        kdesu -c "$printable"
+        return $?
+    fi
+    if have pkexec; then
+        echo "==> Yetki istemi açılıyor (pkexec): $printable"
+        pkexec "$DNF" "$@"
+        return $?
+    fi
+    if have sudo; then
+        if [[ -t 0 ]]; then
+            echo "==> sudo parolası istenecek: $printable"
+            sudo "$DNF" "$@"
+            return $?
+        fi
+        if sudo -n true 2>/dev/null; then
+            echo "==> Parolasız sudo ile: $printable"
+            sudo -n "$DNF" "$@"
+            return $?
+        fi
+    fi
+    echo "HATA: Yetki istemi başlatılamadı (kdesu/pkexec/sudo yok veya parola sorulamıyor)." >&2
+    echo "      Terminalden çalıştır: sudo $printable" >&2
+    return 1
+}
+
 install_missing() {
     local dry="${1:-}"
     if [[ -z "$DNF" ]] || ! have rpm; then
@@ -230,16 +264,19 @@ install_missing() {
         return 0
     fi
     echo "==> Eksik bağımlılıklar kuruluyor: ${packages[*]}"
-    if have pkexec; then
-        pkexec "$DNF" install -y "${packages[@]}" || {
-            echo "HATA: Paket kurulumu tamamlanmadı. Terminalden: sudo $DNF install ${packages[*]}" >&2
-            return 1
-        }
-    else
-        echo "HATA: pkexec bulunamadı. Terminalden: sudo $DNF install ${packages[*]}" >&2
+    if ! priv_dnf install -y "${packages[@]}"; then
+        echo "HATA: Paket kurulumu tamamlanmadı. Terminalden: sudo $DNF install ${packages[*]}" >&2
         return 1
     fi
-    echo "==> Kurulum tamamlandı. Değişikliklerin oturuma yansıması için ilgili uygulamayı yeniden başlat."
+    local p eksik_kalan=()
+    for p in "${packages[@]}"; do
+        pkg_installed "$p" || eksik_kalan+=("$p")
+    done
+    if [[ ${#eksik_kalan[@]} -gt 0 ]]; then
+        echo "UYARI: Kurulum sonrası hâlâ eksik: ${eksik_kalan[*]}" >&2
+        return 1
+    fi
+    echo "==> ${#packages[@]} paket kuruldu ve rpm ile doğrulandı. Değişikliklerin oturuma yansıması için ilgili uygulamayı yeniden başlat."
 }
 
 case "${1:-tara}" in

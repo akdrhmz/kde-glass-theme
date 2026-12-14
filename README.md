@@ -2,7 +2,7 @@
 
 Fedora ve diğer KDE Plasma 6 dağıtımları için hazırlanmış **bütünleşik buzlu cam tema ve widget paketi**. Tek komutla renk şemaları, paneller, plasmoidler, giriş/kapanış ekranları, simgeler, duvar kağıdı ve isteğe bağlı Better Blur DX kurulur; hem yeni kurulmuş bir makinede hem de mevcut Plasma 6 oturumunda aynı görünüm elde edilir.
 
-**Sürüm:** `1.0.0` · **Gereksinimler:** KDE Plasma 6 (KWin 6) ve grafik oturum (Wayland önerilir). Fedora'da `dnf5`, diğer dağıtımlarda `apt`/`pacman`/`zypper` kullanılır. Root yetkisi yalnız paket kurulumu ile giriş ekranı adımında `sudo`/polkit ile istenir; geri kalan her şey kullanıcı ev dizinine kurulur ve `./yedekle.sh` ile yedeklenebilir.
+**Sürüm:** `1.0.1` · **Gereksinimler:** KDE Plasma 6 (KWin 6) ve grafik oturum (Wayland önerilir). Fedora'da `dnf5`, diğer dağıtımlarda `apt`/`pacman`/`zypper` kullanılır. Root yetkisi yalnız paket kurulumu ile giriş ekranı adımında `sudo`/polkit ile istenir; geri kalan her şey kullanıcı ev dizinine kurulur ve `./yedekle.sh` ile yedeklenebilir.
 
 ---
 
@@ -194,6 +194,6 @@ Sürüm numarası kökteki [`VERSION`](VERSION) dosyasında tutulur ve **SemVer*
 ./surum-artir.sh minor --commit "Yeni özellik: ..."   # artırıp commit eder
 ```
 
-- `kur.sh` bu dosyayı `~/.local/state/glass-theme/version` konumuna kopyalar; Glass Tema Merkezi sürümü **başlıkta, Hakkında sayfasında ve güncelleme kartında** `1.0.0 (commit)` biçiminde gösterir.
+- `kur.sh` bu dosyayı `~/.local/state/glass-theme/version` konumuna kopyalar; Glass Tema Merkezi sürümü **başlıkta, Hakkında sayfasında ve güncelleme kartında** yalnız numara olarak (`1.0.0`) gösterir.
 - `glass-guncelleme-kontrol` GitHub'daki `VERSION` dosyasını okuyup yeni sürüm bildirimini numarayla verir (`Glass Tema güncellemesi mevcut (1.1.0)`).
 - Commit takibi ayrıca sürer: güncelleme gerekip gerekmediği git commit karşılaştırmasıyla belirlenir; sürüm numarası yalnız okunabilirlik ve iletişim içindir.

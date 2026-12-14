@@ -51,8 +51,13 @@ printf '%s\n' "$new" > "$VERSION_FILE"
 echo "Sürüm: $current -> $new ($level)"
 
 if [[ -n "$commit_msg" ]]; then
+    local_name="$(git -C "$REPO_DIR" config user.name 2>/dev/null || true)"
+    local_mail="$(git -C "$REPO_DIR" config user.email 2>/dev/null || true)"
     git -C "$REPO_DIR" add VERSION
-    git -C "$REPO_DIR" commit -q -m "$commit_msg
+    git -C "$REPO_DIR" \
+        -c "user.name=${local_name:-Glass Tema}" \
+        -c "user.email=${local_mail:-glass-theme@localhost}" \
+        commit -q -m "$commit_msg
 
 Sürüm: $new"
     echo "Commit atıldı. Yayınlamak için: git push"

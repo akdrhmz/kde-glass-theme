@@ -96,11 +96,11 @@ def app_sha() -> str:
 
 
 def app_version_label() -> str:
-    sha = app_sha()
+    """Kullanıcıya gösterilen sürüm: yalnız numara (1.0.0); numara yoksa commit."""
     ver = app_version()
-    if sha and ver != "bilinmiyor":
-        return f"{ver} ({sha})"
-    return ver if ver != "bilinmiyor" else (sha or "bilinmiyor")
+    if ver != "bilinmiyor":
+        return ver
+    return app_sha() or "bilinmiyor"
 
 
 def plasma_kwin_versions() -> tuple[str, str]:
@@ -2707,12 +2707,9 @@ class GlassCenterWindow(QMainWindow):
         rver = info.get("remote_version") or ""
         rmsg = info.get("remote_msg") or ""
         rdir = info.get("repo_dir") or "Bulunamadı (güncelleme sırasında klonlanır)"
-        self.upd_fields["local_ver"].setText(
-            f"{lver} ({lsha[:7]})" if lver else (lsha[:7] if lsha else "bilinmiyor")
-        )
+        self.upd_fields["local_ver"].setText(lver or (lsha[:7] if lsha else "bilinmiyor"))
         self.upd_fields["remote_ver"].setText(
-            f"{rver} ({rsha[:7]}) — {rmsg}" if rsha and rver
-            else (f"{rsha[:7]} — {rmsg}" if rsha else "Ulaşılamadı")
+            f"{rver} — {rmsg}" if rver and rmsg else (rver or (f"{rsha[:7]} — {rmsg}" if rsha else "Ulaşılamadı"))
         )
         self.upd_fields["repo_path"].setText(rdir)
 
