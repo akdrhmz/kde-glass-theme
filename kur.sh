@@ -466,7 +466,7 @@ fi
 
 for asset in themes/color-schemes themes/plasma themes/kvantum themes/aurorae \
     themes/look-and-feel themes/konsole themes/logout fonts plasmoids wallpaper \
-    bin/tema-degistir bin/glass-login-uygula bin/glass-merkez configs/panel-duzeni-kur.js; do
+    bin/tema-degistir bin/glass-login-uygula bin/glass-merkez configs/panel-duzeni-kur.js VERSION; do
     if [[ ! -e "$REPO_DIR/$asset" ]]; then
         fail "Depo varlığı eksik: $asset"
         exit 1
@@ -796,7 +796,10 @@ fi
 
 echo "$REPO_DIR" > "$STATE_DIR/repo-path"
 if [[ -d "$REPO_DIR/.git" ]]; then
-    git -C "$REPO_DIR" rev-parse HEAD > "$STATE_DIR/version" 2>/dev/null || true
+    git -C "$REPO_DIR" rev-parse HEAD > "$STATE_DIR/sha" 2>/dev/null || true
+fi
+if [[ -f "$REPO_DIR/VERSION" ]]; then
+    install -m 644 "$REPO_DIR/VERSION" "$STATE_DIR/version"
 fi
 
 USER_SYSTEMD=false

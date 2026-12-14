@@ -2,7 +2,7 @@
 
 Fedora ve diğer KDE Plasma 6 dağıtımları için hazırlanmış **bütünleşik buzlu cam tema ve widget paketi**. Tek komutla renk şemaları, paneller, plasmoidler, giriş/kapanış ekranları, simgeler, duvar kağıdı ve isteğe bağlı Better Blur DX kurulur; hem yeni kurulmuş bir makinede hem de mevcut Plasma 6 oturumunda aynı görünüm elde edilir.
 
-**Gereksinimler:** KDE Plasma 6 (KWin 6) ve grafik oturum (Wayland önerilir). Fedora'da `dnf5`, diğer dağıtımlarda `apt`/`pacman`/`zypper` kullanılır. Root yetkisi yalnız paket kurulumu ile giriş ekranı adımında `sudo`/polkit ile istenir; geri kalan her şey kullanıcı ev dizinine kurulur ve `./yedekle.sh` ile yedeklenebilir.
+**Sürüm:** `1.0.0` · **Gereksinimler:** KDE Plasma 6 (KWin 6) ve grafik oturum (Wayland önerilir). Fedora'da `dnf5`, diğer dağıtımlarda `apt`/`pacman`/`zypper` kullanılır. Root yetkisi yalnız paket kurulumu ile giriş ekranı adımında `sudo`/polkit ile istenir; geri kalan her şey kullanıcı ev dizinine kurulur ve `./yedekle.sh` ile yedeklenebilir.
 
 ---
 
@@ -176,3 +176,24 @@ Bu depo herkese açıktır: **kurup kullanabilir, kendi sistemine uyarlayabilir,
 - Hata ve öneriler: [GitHub Issues](https://github.com/akdrhmz/kde-glass-theme/issues)
 - Paket içindeki üçüncü taraf bileşenler (Better Blur DX — `xarblu/kwin-effects-better-blur-dx`, AppGrid, Fluent ikonlar, Bibata imleçler, Fancy Tasks NG, KDE Plasma bileşenleri) kendi lisansları altındadır.
 - Garanti verilmez: kurulum öncesi `./yedekle.sh` ile ayarlarını yedekle.
+
+---
+
+## Sürümleme
+
+Sürüm numarası kökteki [`VERSION`](VERSION) dosyasında tutulur ve **SemVer** kuralıyla artırılır:
+
+| Artırım | Ne zaman? | Örnek |
+| :--- | :--- | :--- |
+| **patch** (`x.y.Z`) | Hata düzeltmesi, metin/çeviri, küçük görsel rötuş | `1.0.0 → 1.0.1` |
+| **minor** (`x.Y.0`) | Yeni özellik, yeni ekran/düğme — geriye uyumlu | `1.0.1 → 1.1.0` |
+| **major** (`X.0.0`) | Kurulum/yapılandırma biçimini bozan değişiklik | `1.1.0 → 2.0.0` |
+
+```bash
+./surum-artir.sh patch            # yalnız VERSION dosyasını artırır
+./surum-artir.sh minor --commit "Yeni özellik: ..."   # artırıp commit eder
+```
+
+- `kur.sh` bu dosyayı `~/.local/state/glass-theme/version` konumuna kopyalar; Glass Tema Merkezi sürümü **başlıkta, Hakkında sayfasında ve güncelleme kartında** `1.0.0 (commit)` biçiminde gösterir.
+- `glass-guncelleme-kontrol` GitHub'daki `VERSION` dosyasını okuyup yeni sürüm bildirimini numarayla verir (`Glass Tema güncellemesi mevcut (1.1.0)`).
+- Commit takibi ayrıca sürer: güncelleme gerekip gerekmediği git commit karşılaştırmasıyla belirlenir; sürüm numarası yalnız okunabilirlik ve iletişim içindir.

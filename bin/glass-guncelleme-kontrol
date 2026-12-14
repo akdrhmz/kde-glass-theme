@@ -54,10 +54,18 @@ notify_user() {
 
 REPO_DIR="$(find_repo_dir)"
 LOCAL_SHA=""
+LOCAL_VERSION=""
 if [[ -n "$REPO_DIR" ]]; then
     LOCAL_SHA="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
-elif [[ -f "$VERSION_FILE" ]]; then
-    LOCAL_SHA="$(cat "$VERSION_FILE" 2>/dev/null || true)"
+fi
+if [[ -f "$STATE_DIR/sha" ]]; then
+    LOCAL_SHA="$(cat "$STATE_DIR/sha" 2>/dev/null || echo "$LOCAL_SHA")"
+fi
+if [[ -f "$VERSION_FILE" ]]; then
+    LOCAL_VERSION="$(tr -d '[:space:]' < "$VERSION_FILE" 2>/dev/null || true)"
+fi
+if [[ -z "$LOCAL_VERSION" && -n "$REPO_DIR" && -f "$REPO_DIR/VERSION" ]]; then
+    LOCAL_VERSION="$(tr -d '[:space:]' < "$REPO_DIR/VERSION" 2>/dev/null || true)"
 fi
 
 # 1) GitHub son sürüm kontrolü
@@ -95,6 +103,22 @@ if [[ -n "$GH_INFO" ]]; then
     fi
 fi
 
+# GitHub'daki sürüm numarası (VERSION dosyası)
+REMOTE_VERSION="$(python3 - "$REPO_SLUG" <<'PY' 2>/dev/null || true
+import sys, urllib.request
+slug = sys.argv[1]
+try:
+    req = urllib.request.Request(
+        f"https://raw.githubusercontent.com/{slug}/main/VERSION",
+        headers={"User-Agent": "glass-theme-updater"},
+    )
+    with urllib.request.urlopen(req, timeout=6) as r:
+        print(r.read().decode("utf-8").strip())
+except Exception:
+    pass
+PY
+)"
+
 # 2) KWin / Better Blur DX uyum kontrolü
 KWIN_CUR=""
 KWIN_SAVED=""
@@ -124,7 +148,7 @@ if $REPO_UPDATE && $NOTIFY; then
     LAST_NOTIFIED="$(cat "$LAST_NOTIFIED_FILE" 2>/dev/null || true)"
     if [[ "$LAST_NOTIFIED" != "$REMOTE_SHA" ]]; then
         notify_user \
-            "Glass Tema güncellemesi mevcut (${REMOTE_SHA:0:7})" \
+            "Glass Tema güncellemesi mevcut (${REMOTE_VERSION:-${REMOTE_SHA:0:7}})" \
             "${REMOTE_MSG:-Yeni iyileştirmeler hazır.} — Glass Tema Merkezi üzerinden tek tıkla güncelleyebilirsin." \
             "normal"
         echo "$REMOTE_SHA" > "$LAST_NOTIFIED_FILE"
@@ -139,7 +163,7 @@ if $KWIN_NEEDS_SYNC && $NOTIFY; then
 fi
 
 if $JSON_OUT; then
-    python3 - "$LOCAL_SHA" "$REMOTE_SHA" "$REMOTE_MSG" "$REMOTE_DATE" "$REPO_UPDATE" "$REPO_DIR" "$KWIN_CUR" "$KWIN_SAVED" "$KWIN_NEEDS_SYNC" "$KWIN_REASON" "$KWIN_DNF_UPDATE" <<'PY'
+    python3 - "$LOCAL_SHA" "$REMOTE_SHA" "$REMOTE_MSG" "$REMOTE_DATE" "$REPO_UPDATE" "$REPO_DIR" "$KWIN_CUR" "$KWIN_SAVED" "$KWIN_NEEDS_SYNC" "$KWIN_REASON" "$KWIN_DNF_UPDATE" "$LOCAL_VERSION" "$REMOTE_VERSION" <<'PY'
 import json, sys
 a = sys.argv[1:]
 print(json.dumps({
@@ -154,14 +178,16 @@ print(json.dumps({
     "kwin_needs_sync": a[8] == "true",
     "kwin_reason": a[9],
     "kwin_dnf_update": a[10],
+    "local_version": a[11],
+    "remote_version": a[12],
 }, ensure_ascii=False))
 PY
     exit 0
 fi
 
 if ! $QUIET; then
-    echo "Yerel sürüm     : ${LOCAL_SHA:0:7} (${REPO_DIR:-depo yolu yok})"
-    echo "GitHub sürümü   : ${REMOTE_SHA:0:7} ${REMOTE_MSG}"
+    echo "Yerel sürüm     : ${LOCAL_VERSION:-bilinmiyor} (${LOCAL_SHA:0:7}) ${REPO_DIR:-depo yolu yok}"
+    echo "GitHub sürümü   : ${REMOTE_VERSION:-bilinmiyor} (${REMOTE_SHA:0:7}) ${REMOTE_MSG}"
     echo "Tema güncelleme : $($REPO_UPDATE && echo EVET || echo YOK)"
     echo "KWin durumu     : ${KWIN_CUR:-bilinmiyor} (kayıtlı: ${KWIN_SAVED:-yok})"
     echo "KWin eşitleme   : $($KWIN_NEEDS_SYNC && echo "GEREKLİ ($KWIN_REASON)" || echo TAMAM)"

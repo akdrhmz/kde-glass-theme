@@ -72,13 +72,35 @@ APP_LICENSE = "Açık kaynak · kurmak, kullanmak ve uyarlamak serbest; ticari y
 
 
 def app_version() -> str:
-    """Kurulu sürüm: git short sha (yoksa 'bilinmiyor')."""
-    ver = THEME_STATE_DIR / "version"
-    try:
-        sha = ver.read_text(encoding="utf-8").strip()
-    except Exception:
-        return "bilinmiyor"
-    return sha[:7] if sha else "bilinmiyor"
+    """Sürüm numarası VERSION dosyasından (semver); yoksa 'bilinmiyor'."""
+    for cand in (THEME_STATE_DIR / "version", Path(__file__).resolve().parent.parent / "VERSION"):
+        try:
+            ver = cand.read_text(encoding="utf-8").strip().split()[0]
+        except Exception:
+            continue
+        if re.match(r"^\d+\.\d+\.\d+", ver):
+            return ver
+    return "bilinmiyor"
+
+
+def app_sha() -> str:
+    """Kurulu commit (kısa); yoksa boş."""
+    for cand in (THEME_STATE_DIR / "sha", THEME_STATE_DIR / "version"):
+        try:
+            sha = cand.read_text(encoding="utf-8").strip()
+        except Exception:
+            continue
+        if re.match(r"^[0-9a-f]{7,40}$", sha):
+            return sha[:7]
+    return ""
+
+
+def app_version_label() -> str:
+    sha = app_sha()
+    ver = app_version()
+    if sha and ver != "bilinmiyor":
+        return f"{ver} ({sha})"
+    return ver if ver != "bilinmiyor" else (sha or "bilinmiyor")
 
 
 def plasma_kwin_versions() -> tuple[str, str]:
@@ -861,7 +883,7 @@ class ThemePreviewCard(QFrame):
 class GlassCenterWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Glass Tema Merkezi")
+        self.setWindowTitle(f"Glass Tema Merkezi — v{app_version_label()}")
         self.setWindowIcon(app_icon())
         self.setMinimumSize(940, 600)
         self.settings = QSettings("glass-theme", "glass-merkez")
@@ -915,6 +937,11 @@ class GlassCenterWindow(QMainWindow):
         title_box.addWidget(h1)
         title_box.addWidget(h2)
         header.addLayout(title_box)
+
+        self.version_badge = QLabel(f"v{app_version_label()}")
+        self.version_badge.setObjectName("PresetActiveBadge")
+        self.version_badge.setToolTip("Kurulu sürüm (VERSION dosyası) ve commit")
+        header.addWidget(self.version_badge, 0, Qt.AlignmentFlag.AlignTop)
         header.addStretch()
 
         self.refresh_btn = QPushButton("Durumu Yenile")
@@ -1889,12 +1916,14 @@ class GlassCenterWindow(QMainWindow):
         if not hasattr(self, "about_fields"):
             return
         plasma, kwin = plasma_kwin_versions()
-        self.about_fields["surum"].setText(app_version())
+        self.about_fields["surum"].setText(app_version_label())
         self.about_fields["plasma"].setText(plasma)
         self.about_fields["kwin"].setText(kwin)
         self.about_fields["arayuz"].setText(f"Python {sys.version.split()[0]} · PyQt6 (Qt {qVersion()})")
         self.about_fields["konum"].setText(str(Path(__file__).resolve()))
         self.about_fields["profil"].setText(detect_active_mode())
+        if hasattr(self, "version_badge"):
+            self.version_badge.setText(f"v{app_version_label()}")
 
     def _build_about_page(self) -> QWidget:
         page = QWidget()
@@ -1923,7 +1952,7 @@ class GlassCenterWindow(QMainWindow):
         sub.setObjectName("MutedText")
         sub.setWordWrap(True)
         hbox.addWidget(sub)
-        ver = QLabel(f"Sürüm {app_version()} · KDE Plasma 6 · Fedora / KDE dağıtımları")
+        ver = QLabel(f"Sürüm {app_version_label()} · KDE Plasma 6 · Fedora / KDE dağıtımları")
         ver.setObjectName("CardTitle")
         hbox.addWidget(ver)
         hl.addLayout(hbox, 1)
@@ -2026,7 +2055,7 @@ class GlassCenterWindow(QMainWindow):
     def _copy_about_info(self):
         plasma, kwin = plasma_kwin_versions()
         text = (
-            f"{APP_NAME} {app_version()}\n"
+            f"{APP_NAME} {app_version_label()}\n"
             f"Plasma {plasma} · KWin {kwin}\n"
             f"Profil: {detect_active_mode()}\n"
             f"Depo: {APP_REPO_URL}\n"
@@ -2674,10 +2703,17 @@ class GlassCenterWindow(QMainWindow):
 
         lsha = info.get("local_sha") or ""
         rsha = info.get("remote_sha") or ""
+        lver = info.get("local_version") or ""
+        rver = info.get("remote_version") or ""
         rmsg = info.get("remote_msg") or ""
         rdir = info.get("repo_dir") or "Bulunamadı (güncelleme sırasında klonlanır)"
-        self.upd_fields["local_ver"].setText(lsha[:7] if lsha else "bilinmiyor")
-        self.upd_fields["remote_ver"].setText(f"{rsha[:7]} — {rmsg}" if rsha else "Ulaşılamadı")
+        self.upd_fields["local_ver"].setText(
+            f"{lver} ({lsha[:7]})" if lver else (lsha[:7] if lsha else "bilinmiyor")
+        )
+        self.upd_fields["remote_ver"].setText(
+            f"{rver} ({rsha[:7]}) — {rmsg}" if rsha and rver
+            else (f"{rsha[:7]} — {rmsg}" if rsha else "Ulaşılamadı")
+        )
         self.upd_fields["repo_path"].setText(rdir)
 
         kwin_sync = bool(info.get("kwin_needs_sync"))
