@@ -14,13 +14,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer, QUrl, qVersion
+from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer, QUrl, qVersion, PYQT_VERSION_STR
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -73,7 +74,13 @@ APP_LICENSE = "Açık kaynak · kurmak, kullanmak ve uyarlamak serbest; ticari y
 
 def app_version() -> str:
     """Sürüm numarası VERSION dosyasından (semver); yoksa 'bilinmiyor'."""
-    for cand in (THEME_STATE_DIR / "version", Path(__file__).resolve().parent.parent / "VERSION"):
+    cands = [THEME_STATE_DIR / "version", Path(__file__).resolve().parent.parent / "VERSION"]
+    try:
+        repo = Path((THEME_STATE_DIR / "repo-path").read_text(encoding="utf-8").strip())
+        cands.append(repo / "VERSION")
+    except Exception:
+        pass
+    for cand in cands:
         try:
             ver = cand.read_text(encoding="utf-8").strip().split()[0]
         except Exception:
@@ -103,18 +110,92 @@ def app_version_label() -> str:
     return app_sha() or "bilinmiyor"
 
 
-def plasma_kwin_versions() -> tuple[str, str]:
-    def first_line(cmd: list) -> str:
-        try:
-            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=6)
-        except Exception:
-            return ""
-        return out.strip().splitlines()[0] if out.strip() else ""
+def _cmd_version(cmd: list) -> str:
+    try:
+        out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=6)
+    except Exception:
+        return ""
+    line = out.strip().splitlines()[0] if out.strip() else ""
+    return line
 
-    plasma = first_line(["plasmashell", "--version"]).replace("plasmashell", "").strip()
-    kwin = first_line(["kwin_wayland", "--version"]) or first_line(["kwin_x11", "--version"])
-    kwin = kwin.replace("kwin_wayland", "").replace("kwin_x11", "").strip()
-    return plasma or "bilinmiyor", kwin or "bilinmiyor"
+
+def _rpm_version(pkg: str) -> str:
+    try:
+        out = subprocess.check_output(
+            ["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", pkg],
+            text=True, stderr=subprocess.DEVNULL, timeout=6,
+        ).strip()
+    except Exception:
+        return ""
+    return "" if not out or out.startswith("package ") else out
+
+
+def _update_script(repo_dir: str, mode: str, log_file: Path) -> str:
+    """GitHub güncelleme kabuğu: fetch + ff-only, gerekirse stash, sonra kur.sh.
+
+    Upstream izi olmayan depolarda da çalışsın diye pull yerine
+    `merge --ff-only origin/<dal>` kullanır.
+    """
+    return (
+        f'set -uo pipefail; log="{log_file}"; '
+        f'echo "=== $(date "+%F %H:%M:%S") güncelleme başladı ===" >> "$log"; '
+        f'repo="{repo_dir}"; '
+        f'if [[ -d "$repo/.git" ]]; then '
+        f'  git -C "$repo" fetch --quiet origin || {{ echo "HATA: GitHub\'a ulaşılamadı (git fetch)"; exit 3; }}; '
+        f'  target=""; '
+        f'  for ref in origin/main origin/master; do '
+        f'    if git -C "$repo" rev-parse --verify --quiet "refs/remotes/$ref" >/dev/null; then target="$ref"; break; fi; '
+        f'  done; '
+        f'  [[ -n "$target" ]] || {{ echo "HATA: uzak dal bulunamadı (origin/main)"; exit 4; }}; '
+        f'  if ! git -C "$repo" merge --ff-only --quiet "$target"; then '
+        f'    echo "Bilgi: hızlı ileri sarma olmadı, yerel değişiklikler stash\'leniyor"; '
+        f'    git -C "$repo" stash push -u -m "glass-guncelleme-$(date +%s)" || true; '
+        f'    git -C "$repo" merge --ff-only --quiet "$target" || {{ echo "HATA: güncelleme uygulanamadı ($target)"; exit 4; }}; '
+        f'  fi; '
+        f'else '
+        f'  mkdir -p "$(dirname "$repo")" && git clone --depth 1 https://github.com/akdrhmz/kde-glass-theme.git "$repo" '
+        f'  || {{ echo "HATA: depo klonlanamadı"; exit 5; }}; '
+        f'fi; '
+        f'echo "Depo: $(git -C "$repo" log -1 --format=%h)"; '
+        f'"$repo/kur.sh" --mod "{mode}" '
+    )
+
+
+def plasma_kwin_versions() -> dict:
+    """Plasma/KWin sürümleri.
+
+    KDE'de bunlar ayrı paketlerdir ve sürümleri farklı olabilir:
+    plasma-workspace (plasmashell), plasma-desktop (masaüstü kabuğu) ve kwin.
+    Önce RPM paket sürümü, yoksa çalıştırılabilir dosyanın kendi sürümü okunur.
+    """
+    def binver(cmds, drop: tuple) -> str:
+        for cmd in cmds:
+            line = _cmd_version(cmd)
+            if not line:
+                continue
+            for d in drop:
+                line = line.replace(d, "")
+            line = line.strip()
+            if line:
+                return line
+        return ""
+
+    ws_rpm = _rpm_version("plasma-workspace")
+    desk_rpm = _rpm_version("plasma-desktop")
+    kwin_rpm = _rpm_version("kwin")
+    if not kwin_rpm:
+        kwin_rpm = _rpm_version("kwin-x11")
+
+    ws_bin = binver([["plasmashell", "--version"]], ("plasmashell",))
+    kwin_bin = binver([["kwin_wayland", "--version"], ["kwin_x11", "--version"]],
+                      ("kwin_wayland", "kwin_x11"))
+
+    return {
+        "plasma_ws": ws_rpm or ws_bin or "bilinmiyor",
+        "plasma_desktop": desk_rpm or "bilinmiyor",
+        "kwin": kwin_rpm or kwin_bin or "bilinmiyor",
+        "kwin_bin": kwin_bin or "bilinmiyor",
+    }
 
 BROWSER_WINDOW_CLASSES = (
     "org.mozilla.firefox",
@@ -938,9 +1019,9 @@ class GlassCenterWindow(QMainWindow):
         title_box.addWidget(h2)
         header.addLayout(title_box)
 
-        self.version_badge = QLabel(f"v{app_version_label()}")
-        self.version_badge.setObjectName("PresetActiveBadge")
-        self.version_badge.setToolTip("Kurulu sürüm (VERSION dosyası) ve commit")
+        self.version_badge = QLabel(app_version_label())
+        self.version_badge.setObjectName("MutedText")
+        self.version_badge.setToolTip("Kurulu sürüm (VERSION dosyası)")
         header.addWidget(self.version_badge, 0, Qt.AlignmentFlag.AlignTop)
         header.addStretch()
 
@@ -1915,15 +1996,21 @@ class GlassCenterWindow(QMainWindow):
     def _refresh_about(self):
         if not hasattr(self, "about_fields"):
             return
-        plasma, kwin = plasma_kwin_versions()
+        ver = plasma_kwin_versions()
         self.about_fields["surum"].setText(app_version_label())
-        self.about_fields["plasma"].setText(plasma)
-        self.about_fields["kwin"].setText(kwin)
-        self.about_fields["arayuz"].setText(f"Python {sys.version.split()[0]} · PyQt6 (Qt {qVersion()})")
-        self.about_fields["konum"].setText(str(Path(__file__).resolve()))
+        self.about_fields["plasma_ws"].setText(ver["plasma_ws"])
+        self.about_fields["plasma_desktop"].setText(ver["plasma_desktop"])
+        self.about_fields["kwin"].setText(ver["kwin"])
+        self.about_fields["arayuz"].setText(
+            f"Python {sys.version.split()[0]}\nPyQt6 {PYQT_VERSION_STR} · Qt {qVersion()}"
+        )
+        app_path = str(Path(__file__).resolve())
+        short_path = app_path.replace(str(HOME), "~", 1)
+        self.about_fields["konum"].setText(short_path)
+        self.about_fields["konum"].setToolTip(app_path)
         self.about_fields["profil"].setText(detect_active_mode())
         if hasattr(self, "version_badge"):
-            self.version_badge.setText(f"v{app_version_label()}")
+            self.version_badge.setText(app_version_label())
 
     def _build_about_page(self) -> QWidget:
         page = QWidget()
@@ -1948,85 +2035,71 @@ class GlassCenterWindow(QMainWindow):
         title = QLabel(APP_NAME)
         title.setObjectName("AppTitle")
         hbox.addWidget(title)
+
+        ver = QLabel(f"Sürüm {app_version_label()}")
+        ver.setObjectName("MutedText")
+        hbox.addWidget(ver)
+
         sub = QLabel(APP_TAGLINE)
         sub.setObjectName("MutedText")
         sub.setWordWrap(True)
+        hbox.addSpacing(4)
         hbox.addWidget(sub)
-        ver = QLabel(f"Sürüm {app_version_label()} · KDE Plasma 6 · Fedora / KDE dağıtımları")
-        ver.setObjectName("CardTitle")
-        hbox.addWidget(ver)
         hl.addLayout(hbox, 1)
         lay.addWidget(hero)
 
-        # Bağlantılar
+        # Bağlantılar — Qt form düzeni, bağlantılar tıklanabilir metin
         link_card = QFrame()
         link_card.setObjectName("GlassCard")
-        ll = QVBoxLayout(link_card)
-        ll.setContentsMargins(16, 14, 16, 14)
-        ll.setSpacing(10)
-        lt = QLabel("Bağlantılar")
-        lt.setObjectName("SectionTitle")
-        ll.addWidget(lt)
+        lf = QFormLayout(link_card)
+        lf.setContentsMargins(16, 12, 16, 12)
+        lf.setHorizontalSpacing(16)
+        lf.setVerticalSpacing(8)
+        lf.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lf.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
-        lrow = QHBoxLayout()
-        lrow.setSpacing(8)
-        btn_repo = QPushButton("GitHub Deposu")
-        btn_repo.setIcon(QIcon.fromTheme("internet-web-browser"))
-        btn_repo.clicked.connect(lambda: self._open_url(APP_REPO_URL))
-        btn_issues = QPushButton("Sorun Bildir")
-        btn_issues.setIcon(QIcon.fromTheme("dialog-warning"))
-        btn_issues.clicked.connect(lambda: self._open_url(f"{APP_REPO_URL}/issues/new"))
-        btn_mail = QPushButton(APP_CONTACT_MAIL)
-        btn_mail.setIcon(QIcon.fromTheme("mail-message-new"))
-        btn_mail.clicked.connect(lambda: self._open_url(f"mailto:{APP_CONTACT_MAIL}?subject=Glass%20Tema%20Merkezi"))
-        lrow.addWidget(btn_repo)
-        lrow.addWidget(btn_issues)
-        lrow.addWidget(btn_mail)
-        lrow.addStretch()
-        ll.addLayout(lrow)
+        def _link_label(url: str, text: str) -> QLabel:
+            lab = QLabel(f'<a href="{url}">{text}</a>')
+            lab.setOpenExternalLinks(True)
+            lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+            return lab
 
-        reach = QLabel(
-            f"Depo: {APP_REPO_URL}\nE-posta: {APP_CONTACT_MAIL}\n"
-            "Gizlilik: uygulama hiçbir veri toplamaz; sayaçlar ve ayarlar yalnız bu bilgisayarda tutulur."
-        )
-        reach.setObjectName("MutedText")
-        reach.setWordWrap(True)
-        reach.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-        ll.addWidget(reach)
+        lf.addRow("Depo:", _link_label(APP_REPO_URL, APP_REPO_URL))
+        lf.addRow("Sorun bildir:", _link_label(f"{APP_REPO_URL}/issues/new", "GitHub Issues"))
+        lf.addRow("E-posta:", _link_label(f"mailto:{APP_CONTACT_MAIL}", APP_CONTACT_MAIL))
+        priv = QLabel("Uygulama hiçbir veri toplamaz; sayaçlar ve ayarlar yalnız bu bilgisayarda tutulur.")
+        priv.setObjectName("MutedText")
+        priv.setWordWrap(True)
+        lf.addRow("", priv)
         lay.addWidget(link_card)
 
-        # Sistem bilgisi
+        # Sistem bilgisi — Qt form düzeni
         sys_card = QFrame()
         sys_card.setObjectName("GlassCard")
-        sl = QVBoxLayout(sys_card)
-        sl.setContentsMargins(16, 14, 16, 14)
-        sl.setSpacing(10)
-        st = QLabel("Sistem Bilgisi")
-        st.setObjectName("SectionTitle")
-        sl.addWidget(st)
+        sf = QFormLayout(sys_card)
+        sf.setContentsMargins(16, 12, 16, 12)
+        sf.setHorizontalSpacing(16)
+        sf.setVerticalSpacing(8)
+        sf.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        sf.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
-        sgrid = QGridLayout()
-        sgrid.setHorizontalSpacing(18)
-        sgrid.setVerticalSpacing(6)
-        sgrid.setColumnStretch(1, 1)
         self.about_fields = {}
-        for r, (key, label) in enumerate([
+        for key, label in [
             ("surum", "Kurulu sürüm:"),
-            ("plasma", "Plasma:"),
+            ("plasma_ws", "Plasma çalışma alanı:"),
+            ("plasma_desktop", "Plasma masaüstü:"),
             ("kwin", "KWin:"),
             ("arayuz", "Arayüz:"),
             ("profil", "Etkin tema modu:"),
             ("konum", "Uygulama yolu:"),
-        ]):
-            lbl = QLabel(label)
-            lbl.setObjectName("MutedText")
+        ]:
             val = QLabel("—")
             val.setWordWrap(True)
+            val.setTextFormat(Qt.TextFormat.PlainText)
+            val.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.about_fields[key] = val
-            sgrid.addWidget(lbl, r, 0)
-            sgrid.addWidget(val, r, 1)
-        sl.addLayout(sgrid)
+            sf.addRow(label, val)
 
         srow = QHBoxLayout()
         srow.setSpacing(8)
@@ -2039,7 +2112,9 @@ class GlassCenterWindow(QMainWindow):
         srow.addWidget(btn_upd)
         srow.addWidget(btn_copy)
         srow.addStretch()
-        sl.addLayout(srow)
+        srow_wrap = QWidget()
+        srow_wrap.setLayout(srow)
+        sf.addRow("", srow_wrap)
         lay.addWidget(sys_card)
 
         lic = QLabel(
@@ -2053,10 +2128,10 @@ class GlassCenterWindow(QMainWindow):
         return self._wrap_scroll(page)
 
     def _copy_about_info(self):
-        plasma, kwin = plasma_kwin_versions()
+        ver = plasma_kwin_versions()
         text = (
             f"{APP_NAME} {app_version_label()}\n"
-            f"Plasma {plasma} · KWin {kwin}\n"
+            f"Plasma çalışma alanı {ver['plasma_ws']} · Plasma masaüstü {ver['plasma_desktop']} · KWin {ver['kwin']}\n"
             f"Profil: {detect_active_mode()}\n"
             f"Depo: {APP_REPO_URL}\n"
             f"İletişim: {APP_CONTACT_MAIL}"
@@ -2100,6 +2175,7 @@ class GlassCenterWindow(QMainWindow):
             muted = "#a3aebc"
             fg = "#eef2f6"
             input_bg = "rgba(15, 19, 25, 0.55)"
+            alt_bg = "rgba(255, 255, 255, 0.03)"
             track_bg = "rgba(255, 255, 255, 0.16)"
             handle_bg = "#f4f7fb"
             handle_border = "rgba(255, 255, 255, 0.45)"
@@ -2114,6 +2190,7 @@ class GlassCenterWindow(QMainWindow):
             muted = "#566270"
             fg = "#1d232b"
             input_bg = "rgba(255, 255, 255, 0.72)"
+            alt_bg = "rgba(29, 35, 43, 0.04)"
             track_bg = "rgba(29, 35, 43, 0.14)"
             handle_bg = "#ffffff"
             handle_border = "rgba(29, 35, 43, 0.26)"
@@ -2125,19 +2202,24 @@ class GlassCenterWindow(QMainWindow):
 
         self.setStyleSheet(
             f"""
-            QLabel#AppTitle {{ font-size: 20px; font-weight: 700; color: {fg}; }}
-            QLabel#SectionTitle {{ font-size: 14px; font-weight: 600; color: {fg}; }}
-            QLabel#CardTitle {{ font-size: 13px; font-weight: 600; color: {fg}; }}
-            QLabel#GroupSubTitle {{ font-size: 12px; font-weight: 700; color: {accent}; padding-top: 2px; }}
-            QLabel#MutedText {{ font-size: 12px; color: {muted}; }}
+            QLabel#AppTitle {{ font-size: 15pt; font-weight: 600; color: {fg}; }}
+            QLabel#SectionTitle {{ font-size: 11pt; font-weight: 600; color: {fg}; }}
+            QLabel#CardTitle {{ font-size: 10pt; font-weight: 600; color: {fg}; }}
+            QLabel#GroupSubTitle {{ font-size: 9.5pt; font-weight: 700; color: {accent}; padding-top: 2px; }}
+            QLabel#MutedText {{ font-size: 9.5pt; color: {muted}; }}
             QFrame#SubDivider {{ color: {border}; max-height: 1px; background: {border}; border: none; }}
+            QPushButton {{
+                min-height: 26px;
+                padding: 4px 10px;
+            }}
             QPushButton#PresetButton {{
                 background: {input_bg};
                 border: 1px solid {border};
-                border-radius: 7px;
-                padding: 4px 10px;
-                font-size: 11.5px;
-                font-weight: 600;
+                border-radius: 4px;
+                padding: 3px 9px;
+                min-height: 22px;
+                font-size: 9.5pt;
+                font-weight: 500;
                 color: {fg};
             }}
             QPushButton#PresetButton:hover {{
@@ -2151,25 +2233,25 @@ class GlassCenterWindow(QMainWindow):
             }}
             QPushButton#PresetButton[active="true"] {{
                 background: {accent};
-                border: 2px solid {accent_fg};
+                border: 1px solid {accent_fg};
                 color: {accent_fg};
                 font-weight: 700;
             }}
             QLabel#PresetActiveBadge {{
-                background: {input_bg};
-                border: 1px solid {accent};
-                border-radius: 9px;
-                padding: 2px 9px;
-                font-size: 11px;
-                font-weight: 700;
-                color: {accent};
+                background: transparent;
+                border: 1px solid {border};
+                border-radius: 4px;
+                padding: 1px 7px;
+                font-size: 9pt;
+                font-weight: 600;
+                color: {muted};
             }}
             QPushButton#MiniReset {{
                 background: transparent;
                 border: 1px solid {border};
-                border-radius: 6px;
+                border-radius: 4px;
                 padding: 0;
-                font-size: 13px;
+                font-size: 10pt;
                 color: {fg};
             }}
             QPushButton#MiniReset:hover:enabled {{
@@ -2182,33 +2264,33 @@ class GlassCenterWindow(QMainWindow):
             }}
             QLabel#ActiveBadge {{
                 background: {accent}; color: {accent_fg};
-                border-radius: 9px; padding: 2px 9px;
-                font-size: 11px; font-weight: 700;
+                border-radius: 4px; padding: 1px 7px;
+                font-size: 9pt; font-weight: 600;
             }}
             QFrame#NavPane {{
                 background: {nav_bg};
                 border: 1px solid {border};
-                border-radius: 12px;
+                border-radius: 6px;
             }}
             QFrame#GlassCard {{
                 background: {card_bg};
                 border: 1px solid {border};
-                border-radius: 12px;
+                border-radius: 6px;
             }}
             QFrame#AlertBanner {{
                 background: {alert_bg};
-                border: 1.5px solid {accent};
-                border-radius: 10px;
+                border: 1px solid {accent};
+                border-radius: 6px;
             }}
             QLabel#AlertText {{
-                font-size: 12.5px;
+                font-size: 10pt;
                 font-weight: 600;
                 color: {fg};
             }}
             QFrame#ThemeCard {{
                 background: {card_bg};
-                border: 1.5px solid {border};
-                border-radius: 12px;
+                border: 1px solid {border};
+                border-radius: 6px;
             }}
             QFrame#ThemeCard[selected="true"] {{
                 border: 2px solid {accent};
@@ -2216,7 +2298,7 @@ class GlassCenterWindow(QMainWindow):
             QLabel#WallThumb {{
                 background: {input_bg};
                 border: 1px solid {border};
-                border-radius: 10px;
+                border-radius: 4px;
                 color: {muted};
             }}
             QPushButton {{
@@ -2224,8 +2306,8 @@ class GlassCenterWindow(QMainWindow):
             }}
             QPushButton#NavButton {{
                 text-align: left;
-                padding: 9px 12px;
-                border-radius: 8px;
+                padding: 7px 10px;
+                border-radius: 4px;
                 border: 1px solid transparent;
                 background: transparent;
                 color: {fg};
@@ -2242,9 +2324,10 @@ class GlassCenterWindow(QMainWindow):
             QPushButton#PrimaryButton {{
                 background: {accent};
                 color: {accent_fg};
-                border: none;
-                border-radius: 8px;
-                padding: 7px 14px;
+                border: 1px solid {accent};
+                border-radius: 4px;
+                padding: 6px 12px;
+                min-height: 26px;
                 font-weight: 600;
             }}
             QPushButton#PrimaryButton:hover {{
@@ -2310,8 +2393,26 @@ class GlassCenterWindow(QMainWindow):
             QLineEdit, QListWidget, QPlainTextEdit#LogView {{
                 background: {input_bg};
                 border: 1px solid {border};
-                border-radius: 8px;
+                border-radius: 4px;
                 padding: 5px 8px;
+                color: {fg};
+            }}
+            QTableWidget {{
+                background: transparent;
+                alternate-background-color: {alt_bg};
+                border: 1px solid {border};
+                border-radius: 4px;
+                gridline-color: transparent;
+                selection-background-color: {accent};
+                selection-color: {accent_fg};
+            }}
+            QTableWidget::item {{ padding: 3px 6px; }}
+            QHeaderView::section {{
+                background: {input_bg};
+                border: none;
+                border-bottom: 1px solid {border};
+                padding: 5px 8px;
+                font-weight: 600;
                 color: {fg};
             }}
             QLineEdit:focus {{
@@ -2795,16 +2896,31 @@ class GlassCenterWindow(QMainWindow):
         if not repo_dir or not os.path.isdir(os.path.join(repo_dir, ".git")):
             repo_dir = str(HOME / "Projeler/kde-glass-theme")
         mode = detect_active_mode()
-        script = (
-            f'set -euo pipefail; '
-            f'if [[ -d "{repo_dir}/.git" ]]; then git -C "{repo_dir}" pull --ff-only; '
-            f'else mkdir -p "$(dirname "{repo_dir}")" && git clone --depth 1 https://github.com/akdrhmz/kde-glass-theme.git "{repo_dir}"; fi; '
-            f'"{repo_dir}/kur.sh" --mod "{mode}"'
-        )
+        log_file = THEME_STATE_DIR / "guncelleme.log"
+        THEME_STATE_DIR.mkdir(parents=True, exist_ok=True)
+        script = _update_script(repo_dir, mode, log_file)
         self.run_cmd(
-            ["bash", "-c", script],
+            ["bash", "-c", f'{script} 2>&1 | tee -a "{log_file}"'],
             "GitHub'dan Glass Tema güncelleniyor...",
-            after=lambda _c: QTimer.singleShot(500, self.check_updates_async),
+            after=lambda code: self._after_theme_update(code, log_file),
+        )
+
+    def _after_theme_update(self, code: int, log_file: Path):
+        QTimer.singleShot(400, self.check_updates_async)
+        if code == 0:
+            return
+        try:
+            tail = "\n".join(log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-12:])
+        except Exception:
+            tail = "(güncelleme günlüğü okunamadı)"
+        self.log_toggle_btn.setChecked(True)
+        QMessageBox.warning(
+            self,
+            "Güncelleme Tamamlanmadı",
+            f"GitHub güncellemesi {code} koduyla durdu.\n\n{tail}\n\n"
+            f"Tam günlük: {log_file}\n"
+            f"Elle denemek için:\ncd {self._last_update_info.get('repo_dir') or '~/Projeler/kde-glass-theme'}\n"
+            f"git pull --ff-only && ./kur.sh",
         )
 
     def apply_custom_accent(self, dark_hex: str, light_hex: str, label: str = ""):
