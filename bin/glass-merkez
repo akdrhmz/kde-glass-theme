@@ -14,8 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer
-from PyQt6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
+from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer, QUrl, qVersion
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -39,6 +39,9 @@ from PyQt6.QtWidgets import (
     QSlider,
     QStackedWidget,
     QSystemTrayIcon,
+    QTableWidget,
+    QTableWidgetItem,
+    QHeaderView,
     QVBoxLayout,
     QWidget,
 )
@@ -60,6 +63,36 @@ BLUR_PREFS_FILE = THEME_STATE_DIR / "blur-prefs.json"
 TRAY_AUTOSTART_FILE = HOME / ".config/autostart/glass-merkez-tray.desktop"
 EXTRA_CLASSES_FILE = STATE_DIR / "extra-classes"
 DEFAULT_WALLPAPER = HOME / "Pictures/Wallpapers/hummingbird-lily-clean.jpg"
+
+APP_NAME = "Glass Tema Merkezi"
+APP_TAGLINE = "KDE Plasma 6 buzlu cam masaüstü — tema, panel, giriş ekranı ve Better Blur DX yönetimi"
+APP_REPO_URL = "https://github.com/akdrhmz/kde-glass-theme"
+APP_CONTACT_MAIL = "info@kadirhamza.com"
+APP_LICENSE = "Özel kullanım — kaynak kod açık, ticari yeniden dağıtım için iletişim"
+
+
+def app_version() -> str:
+    """Kurulu sürüm: git short sha (yoksa 'bilinmiyor')."""
+    ver = THEME_STATE_DIR / "version"
+    try:
+        sha = ver.read_text(encoding="utf-8").strip()
+    except Exception:
+        return "bilinmiyor"
+    return sha[:7] if sha else "bilinmiyor"
+
+
+def plasma_kwin_versions() -> tuple[str, str]:
+    def first_line(cmd: list) -> str:
+        try:
+            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=6)
+        except Exception:
+            return ""
+        return out.strip().splitlines()[0] if out.strip() else ""
+
+    plasma = first_line(["plasmashell", "--version"]).replace("plasmashell", "").strip()
+    kwin = first_line(["kwin_wayland", "--version"]) or first_line(["kwin_x11", "--version"])
+    kwin = kwin.replace("kwin_wayland", "").replace("kwin_x11", "").strip()
+    return plasma or "bilinmiyor", kwin or "bilinmiyor"
 
 BROWSER_WINDOW_CLASSES = (
     "org.mozilla.firefox",
@@ -845,6 +878,11 @@ class GlassCenterWindow(QMainWindow):
 
         self.chk_proc = QProcess(self)
         self.chk_proc.finished.connect(self._on_update_check_done)
+
+        self.dep_proc = QProcess(self)
+        self.dep_proc.finished.connect(self._on_dep_scan_done)
+        self._deps_autoscanned = False
+        self._dep_items = []
         self._last_update_info = {}
         self._banner_action = None
 
@@ -919,6 +957,7 @@ class GlassCenterWindow(QMainWindow):
             ("preferences-desktop-effects", "Buzlu Cam && Blur"),
             ("applications-all", "Uygulama Listesi"),
             ("system-software-update", "Güncelleme && Bakım"),
+            ("help-about", "Hakkında"),
         ]
         for idx, (icon_name, label) in enumerate(nav_items):
             btn = QPushButton(label)
@@ -945,6 +984,7 @@ class GlassCenterWindow(QMainWindow):
         self.pages.addWidget(self._build_blur_page())
         self.pages.addWidget(self._build_apps_page())
         self.pages.addWidget(self._build_updates_page())
+        self.pages.addWidget(self._build_about_page())
         body.addWidget(self.pages, 1)
 
         root.addLayout(body, 1)
@@ -1330,6 +1370,11 @@ class GlassCenterWindow(QMainWindow):
         tt = QLabel("Cam Yoğunluğu & Buzlu Cam Ayarları")
         tt.setObjectName("SectionTitle")
         tt_row.addWidget(tt)
+
+        self.preset_active_lbl = QLabel("Etkin: —")
+        self.preset_active_lbl.setObjectName("PresetActiveBadge")
+        self.preset_active_lbl.setToolTip("Şu anki KWin/Kvantum değerleriyle eşleşen hazır profil")
+        tt_row.addWidget(self.preset_active_lbl)
         tt_row.addStretch()
 
         preset_lbl = QLabel("Hazır Profil:")
@@ -1662,6 +1707,62 @@ class GlassCenterWindow(QMainWindow):
         kl.addLayout(krow2)
         lay.addWidget(k_card)
 
+        # 1b) Sistem Bağımlılıkları — otomatik tespit + uygulama içinden kurulum
+        dep_card = QFrame()
+        dep_card.setObjectName("GlassCard")
+        dl = QVBoxLayout(dep_card)
+        dl.setContentsMargins(16, 14, 16, 14)
+        dl.setSpacing(10)
+
+        dh = QHBoxLayout()
+        dt = QLabel("Sistem Bağımlılıkları (otomatik tarama)")
+        dt.setObjectName("SectionTitle")
+        self.dep_badge = QLabel("Taranmadı")
+        self.dep_badge.setObjectName("ActiveBadge")
+        dh.addWidget(dt)
+        dh.addStretch()
+        dh.addWidget(self.dep_badge)
+        dl.addLayout(dh)
+
+        self.dep_hint = QLabel(
+            "Eksik RPM paketleri, eksik QML modülleri ve gerekli araçlar sistemden okunur. "
+            "Tarama hiçbir şey kurmaz; kurulum yalnız “Eksikleri Kur” ile, yetki sorularak yapılır."
+        )
+        self.dep_hint.setObjectName("MutedText")
+        self.dep_hint.setWordWrap(True)
+        dl.addWidget(self.dep_hint)
+
+        self.dep_table = QTableWidget(0, 4)
+        self.dep_table.setHorizontalHeaderLabels(["Bağımlılık", "Tür", "Durum", "Paket"])
+        self.dep_table.verticalHeader().setVisible(False)
+        self.dep_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.dep_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.dep_table.setAlternatingRowColors(True)
+        self.dep_table.setMinimumHeight(200)
+        dep_head = self.dep_table.horizontalHeader()
+        dep_head.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        dep_head.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        dep_head.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        dep_head.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        dep_head.setMinimumSectionSize(64)
+        dl.addWidget(self.dep_table)
+
+        dep_row = QHBoxLayout()
+        dep_row.setSpacing(8)
+        btn_dep_scan = QPushButton("Bağımlılıkları Yeniden Tara")
+        btn_dep_scan.setIcon(QIcon.fromTheme("view-refresh"))
+        btn_dep_scan.clicked.connect(self.scan_dependencies)
+        self.btn_dep_install = QPushButton("Eksikleri Kur")
+        self.btn_dep_install.setObjectName("PrimaryButton")
+        self.btn_dep_install.setIcon(QIcon.fromTheme("system-software-install"))
+        self.btn_dep_install.setEnabled(False)
+        self.btn_dep_install.clicked.connect(self.install_missing_dependencies)
+        dep_row.addWidget(btn_dep_scan)
+        dep_row.addWidget(self.btn_dep_install)
+        dep_row.addStretch()
+        dl.addLayout(dep_row)
+        lay.addWidget(dep_card)
+
         # 2) Glass Theme GitHub Updates Card
         g_card = QFrame()
         g_card.setObjectName("GlassCard")
@@ -1775,6 +1876,164 @@ class GlassCenterWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         for i, btn in enumerate(self.nav_buttons):
             btn.setChecked(i == index)
+        if index == 3 and not self._deps_autoscanned:
+            self._deps_autoscanned = True
+            QTimer.singleShot(250, self.scan_dependencies)
+        if index == 4:
+            self._refresh_about()
+
+    def _open_url(self, url: str):
+        QDesktopServices.openUrl(QUrl(url))
+
+    def _refresh_about(self):
+        if not hasattr(self, "about_fields"):
+            return
+        plasma, kwin = plasma_kwin_versions()
+        self.about_fields["surum"].setText(app_version())
+        self.about_fields["plasma"].setText(plasma)
+        self.about_fields["kwin"].setText(kwin)
+        self.about_fields["arayuz"].setText(f"Python {sys.version.split()[0]} · PyQt6 (Qt {qVersion()})")
+        self.about_fields["konum"].setText(str(Path(__file__).resolve()))
+        self.about_fields["profil"].setText(detect_active_mode())
+
+    def _build_about_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(2, 0, 6, 4)
+        lay.setSpacing(14)
+
+        hero = QFrame()
+        hero.setObjectName("GlassCard")
+        hl = QHBoxLayout(hero)
+        hl.setContentsMargins(18, 16, 18, 16)
+        hl.setSpacing(16)
+
+        logo = QLabel()
+        logo.setPixmap(app_icon().pixmap(QSize(64, 64)))
+        logo.setFixedSize(72, 72)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hl.addWidget(logo, 0, Qt.AlignmentFlag.AlignTop)
+
+        hbox = QVBoxLayout()
+        hbox.setSpacing(4)
+        title = QLabel(APP_NAME)
+        title.setObjectName("AppTitle")
+        hbox.addWidget(title)
+        sub = QLabel(APP_TAGLINE)
+        sub.setObjectName("MutedText")
+        sub.setWordWrap(True)
+        hbox.addWidget(sub)
+        ver = QLabel(f"Sürüm {app_version()} · KDE Plasma 6 · Fedora / KDE dağıtımları")
+        ver.setObjectName("CardTitle")
+        hbox.addWidget(ver)
+        hl.addLayout(hbox, 1)
+        lay.addWidget(hero)
+
+        # Bağlantılar
+        link_card = QFrame()
+        link_card.setObjectName("GlassCard")
+        ll = QVBoxLayout(link_card)
+        ll.setContentsMargins(16, 14, 16, 14)
+        ll.setSpacing(10)
+        lt = QLabel("Bağlantılar")
+        lt.setObjectName("SectionTitle")
+        ll.addWidget(lt)
+
+        lrow = QHBoxLayout()
+        lrow.setSpacing(8)
+        btn_repo = QPushButton("GitHub Deposu")
+        btn_repo.setIcon(QIcon.fromTheme("internet-web-browser"))
+        btn_repo.clicked.connect(lambda: self._open_url(APP_REPO_URL))
+        btn_issues = QPushButton("Sorun Bildir")
+        btn_issues.setIcon(QIcon.fromTheme("dialog-warning"))
+        btn_issues.clicked.connect(lambda: self._open_url(f"{APP_REPO_URL}/issues/new"))
+        btn_mail = QPushButton(APP_CONTACT_MAIL)
+        btn_mail.setIcon(QIcon.fromTheme("mail-message-new"))
+        btn_mail.clicked.connect(lambda: self._open_url(f"mailto:{APP_CONTACT_MAIL}?subject=Glass%20Tema%20Merkezi"))
+        lrow.addWidget(btn_repo)
+        lrow.addWidget(btn_issues)
+        lrow.addWidget(btn_mail)
+        lrow.addStretch()
+        ll.addLayout(lrow)
+
+        reach = QLabel(
+            f"Depo: {APP_REPO_URL}\nE-posta: {APP_CONTACT_MAIL}\n"
+            "Gizlilik: uygulama hiçbir veri toplamaz; sayaçlar ve ayarlar yalnız bu bilgisayarda tutulur."
+        )
+        reach.setObjectName("MutedText")
+        reach.setWordWrap(True)
+        reach.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        ll.addWidget(reach)
+        lay.addWidget(link_card)
+
+        # Sistem bilgisi
+        sys_card = QFrame()
+        sys_card.setObjectName("GlassCard")
+        sl = QVBoxLayout(sys_card)
+        sl.setContentsMargins(16, 14, 16, 14)
+        sl.setSpacing(10)
+        st = QLabel("Sistem Bilgisi")
+        st.setObjectName("SectionTitle")
+        sl.addWidget(st)
+
+        sgrid = QGridLayout()
+        sgrid.setHorizontalSpacing(18)
+        sgrid.setVerticalSpacing(6)
+        sgrid.setColumnStretch(1, 1)
+        self.about_fields = {}
+        for r, (key, label) in enumerate([
+            ("surum", "Kurulu sürüm:"),
+            ("plasma", "Plasma:"),
+            ("kwin", "KWin:"),
+            ("arayuz", "Arayüz:"),
+            ("profil", "Etkin tema modu:"),
+            ("konum", "Uygulama yolu:"),
+        ]):
+            lbl = QLabel(label)
+            lbl.setObjectName("MutedText")
+            val = QLabel("—")
+            val.setWordWrap(True)
+            val.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.about_fields[key] = val
+            sgrid.addWidget(lbl, r, 0)
+            sgrid.addWidget(val, r, 1)
+        sl.addLayout(sgrid)
+
+        srow = QHBoxLayout()
+        srow.setSpacing(8)
+        btn_upd = QPushButton("Güncellemeleri Denetle")
+        btn_upd.setIcon(QIcon.fromTheme("view-refresh"))
+        btn_upd.clicked.connect(self.check_updates_async)
+        btn_copy = QPushButton("Sürüm Bilgisini Kopyala")
+        btn_copy.setIcon(QIcon.fromTheme("edit-copy"))
+        btn_copy.clicked.connect(self._copy_about_info)
+        srow.addWidget(btn_upd)
+        srow.addWidget(btn_copy)
+        srow.addStretch()
+        sl.addLayout(srow)
+        lay.addWidget(sys_card)
+
+        lic = QLabel(
+            f"{APP_LICENSE}. Better Blur DX efekti (xarblu/kwin-effects-better-blur-dx) ve KDE Plasma "
+            "bileşenleri kendi lisansları altında kullanılır."
+        )
+        lic.setObjectName("MutedText")
+        lic.setWordWrap(True)
+        lay.addWidget(lic)
+        lay.addStretch()
+        return self._wrap_scroll(page)
+
+    def _copy_about_info(self):
+        plasma, kwin = plasma_kwin_versions()
+        text = (
+            f"{APP_NAME} {app_version()}\n"
+            f"Plasma {plasma} · KWin {kwin}\n"
+            f"Profil: {detect_active_mode()}\n"
+            f"Depo: {APP_REPO_URL}\n"
+            f"İletişim: {APP_CONTACT_MAIL}"
+        )
+        QApplication.clipboard().setText(text)
+        self.status_lbl.setText("Sürüm bilgisi panoya kopyalandı.")
 
     def _toggle_log(self, checked: bool):
         self.log_view.setVisible(checked)
@@ -1860,6 +2119,21 @@ class GlassCenterWindow(QMainWindow):
                 background: {accent};
                 border: 1px solid {accent};
                 color: {accent_fg};
+            }}
+            QPushButton#PresetButton[active="true"] {{
+                background: {accent};
+                border: 2px solid {accent_fg};
+                color: {accent_fg};
+                font-weight: 700;
+            }}
+            QLabel#PresetActiveBadge {{
+                background: {input_bg};
+                border: 1px solid {accent};
+                border-radius: 9px;
+                padding: 2px 9px;
+                font-size: 11px;
+                font-weight: 700;
+                color: {accent};
             }}
             QPushButton#MiniReset {{
                 background: transparent;
@@ -2257,6 +2531,114 @@ class GlassCenterWindow(QMainWindow):
         self._apply_chrome_style()
         self.refresh_state()
         self.check_updates_async()
+
+    # ---- Sistem bağımlılıkları: otomatik tespit + uygulama içinden kurulum ----
+    def scan_dependencies(self):
+        if self.dep_proc.state() != QProcess.ProcessState.NotRunning:
+            return
+        tool = find_tool("glass-bagimlilik")
+        if not (os.path.isfile(tool) or shutil.which(tool)):
+            self.dep_badge.setText("Araç bulunamadı")
+            self.dep_hint.setText(
+                "glass-bagimlilik aracı bulunamadı. Depoyu güncelleyip yeniden kur, sonra tekrar tara."
+            )
+            self.btn_dep_install.setEnabled(False)
+            return
+        self.dep_badge.setText("Taranıyor...")
+        self.dep_proc.start(tool, ["tara", "--json"])
+
+    def _on_dep_scan_done(self, code: int, _status):
+        raw = bytes(self.dep_proc.readAllStandardOutput()).decode("utf-8", errors="replace").strip()
+        if code != 0 or not raw:
+            self.dep_badge.setText("Taranamadı")
+            self.dep_hint.setText(
+                "Bağımlılık taraması başarısız oldu. İşlem Günlüğü'nü açıp ayrıntıya bakabilirsin."
+            )
+            return
+        try:
+            info = json.loads(raw)
+        except Exception:
+            self.dep_badge.setText("Taranamadı")
+            return
+
+        items = info.get("maddeler") or []
+        self._dep_items = items
+        tur_labels = {"paket": "RPM paketi", "qml": "QML modülü", "arac": "Araç"}
+        onem_order = {"zorunlu": 0, "onerilen": 1, "opsiyonel": 2}
+        rows = sorted(
+            items,
+            key=lambda m: (
+                0 if m.get("durum") == "eksik" else 1,
+                onem_order.get(m.get("onem", ""), 3),
+                m.get("ad", ""),
+            ),
+        )
+
+        self.dep_table.setRowCount(0)
+        missing_color = QColor("#e08a3c")
+        ok_color = QColor("#5aa06a")
+        for m in rows:
+            r = self.dep_table.rowCount()
+            self.dep_table.insertRow(r)
+            ad = m.get("ad", "—")
+            durum = "Eksik" if m.get("durum") == "eksik" else "Kurulu"
+            onem = {"zorunlu": "zorunlu", "onerilen": "önerilen", "opsiyonel": "opsiyonel"}.get(
+                m.get("onem", ""), m.get("onem", "")
+            )
+            paket = m.get("paket") or "—"
+            cells = [
+                ad,
+                f"{tur_labels.get(m.get('tur', ''), m.get('tur', ''))} · {onem}",
+                durum,
+                paket,
+            ]
+            for c, text in enumerate(cells):
+                cell = QTableWidgetItem(text)
+                if c == 2:
+                    cell.setForeground(missing_color if m.get("durum") == "eksik" else ok_color)
+                if c == 0:
+                    cell.setToolTip(m.get("aciklama", ""))
+                self.dep_table.setItem(r, c, cell)
+
+        missing = [m for m in items if m.get("durum") == "eksik"]
+        installable = [m for m in missing if m.get("paket")]
+        unknown = [m for m in missing if not m.get("paket")]
+        zorunlu = [m for m in missing if m.get("onem") == "zorunlu"]
+
+        if not info.get("fedora"):
+            self.dep_badge.setText("Yalnız Fedora")
+            self.dep_hint.setText(
+                "Bağımlılık taraması ve otomatik kurulum yalnız Fedora/dnf5 üzerinde çalışır."
+            )
+            self.btn_dep_install.setEnabled(False)
+            return
+
+        self.dep_badge.setText(f"{len(missing)} eksik" if missing else "Tümü kurulu")
+        self.btn_dep_install.setEnabled(bool(installable))
+
+        if missing:
+            parts = [f"{len(missing)} eksik bağımlılık bulundu"]
+            if zorunlu:
+                parts.append(f"{len(zorunlu)} tanesi zorunlu")
+            if installable:
+                parts.append("“Eksikleri Kur” tek seferde kurar")
+            if unknown:
+                parts.append(f"{len(unknown)} modülün paket eşleşmesi bulunamadı, elle kurulmalı")
+            self.dep_hint.setText(". ".join(parts) + ".")
+        else:
+            self.dep_hint.setText("Bilinen tüm bağımlılıklar kurulu; yapılacak işlem yok.")
+
+    def install_missing_dependencies(self):
+        tool = find_tool("glass-bagimlilik")
+        if not (os.path.isfile(tool) or shutil.which(tool)):
+            QMessageBox.warning(self, "Araç Bulunamadı", "glass-bagimlilik bulunamadı; depoyu güncelleyip yeniden kur.")
+            return
+        self.log_toggle_btn.setChecked(True)
+        self.run_cmd(
+            [tool, "eksikleri-kur"],
+            "Eksik bağımlılıklar kuruluyor — yetki istemi gelebilir...",
+            after=lambda _c: QTimer.singleShot(600, self.scan_dependencies),
+        )
 
     def check_updates_async(self):
         if self.chk_proc.state() != QProcess.ProcessState.NotRunning:
@@ -2688,12 +3070,6 @@ class GlassCenterWindow(QMainWindow):
 
     def _sync_preset_and_tray(self, mode):
         preset = detect_active_blur_preset(mode)
-        for pid, button in self.preset_buttons.items():
-            button.setChecked(pid == preset)
-            button.setToolTip("Etkin profil" if pid == preset else "")
-        if self.tray_icon is None:
-            return
-        mode_labels = {"koyu": "Glass Koyu", "acik": "Glass Açık", "alacakaranlik": "Glass Alacakaranlık"}
         preset_labels = {
             "hafif": "Hafif Cam",
             "dengeli": "Dengeli Cam",
@@ -2703,6 +3079,24 @@ class GlassCenterWindow(QMainWindow):
             "odak": "Odak / Ofis",
             "gece": "Gece",
         }
+        for pid, button in self.preset_buttons.items():
+            is_active = pid == preset
+            button.setChecked(is_active)
+            button.setToolTip("Etkin profil" if is_active else "Bu profili uygula")
+            # Etkin profil hem dolgu hem kalın çerçeveyle ayrışsın (QSS [active="true"])
+            if button.property("active") != is_active:
+                button.setProperty("active", is_active)
+                button.style().unpolish(button)
+                button.style().polish(button)
+        lbl = getattr(self, "preset_active_lbl", None)
+        if lbl is not None:
+            if preset:
+                lbl.setText(f"Etkin: {preset_labels.get(preset, preset)}")
+            else:
+                lbl.setText("Etkin: Özel ayarlar")
+        if self.tray_icon is None:
+            return
+        mode_labels = {"koyu": "Glass Koyu", "acik": "Glass Açık", "alacakaranlik": "Glass Alacakaranlık"}
         for mid, act in self.tray_mode_actions.items():
             act.blockSignals(True)
             act.setChecked(mid == mode)

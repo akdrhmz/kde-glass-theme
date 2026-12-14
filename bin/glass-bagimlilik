@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# glass-bagimlilik — Glass Tema paketinin sistem bağımlılıklarını tarar ve eksikleri kurar.
+#
+# Kullanım:
+#   glass-bagimlilik tara [--json]     Eksik/kurulu bağımlılıkları listeler (salt okunur)
+#   glass-bagimlilik eksikleri-kur     Eksik paketleri pkexec + dnf5 ile kurar
+#   glass-bagimlilik paketler          Eksik paket adlarını tek satırda yazar
+#
+# Tarama hiçbir dosya yazmaz, paket kurmaz. Kurulum yalnız eksikleri-kur ile,
+# polkit yetkilendirmesi (pkexec) sorularak yapılır.
+set -uo pipefail
+
+DNF=""
+for cand in dnf5 dnf; do
+    command -v "$cand" >/dev/null 2>&1 && { DNF="$cand"; break; }
+done
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# tur|kimlik|saglayici_paket|onem|aciklama
+# "paket": kimlik = RPM paketi.  "arac": kimlik = komut, saglayici = paketi.
+# Kaynak: kur.sh --deps paket listesi + derleme araçları.
+MANIFEST=(
+    "paket|python3-pyqt6|python3-pyqt6|zorunlu|Glass Tema Merkezi arayüzü (PyQt6)"
+    "paket|kvantum|kvantum|zorunlu|Kvantum cam teması motoru"
+    "arac|pkexec|polkit|zorunlu|Paket kurulumu için yetki istemi"
+    "paket|breeze-gtk|breeze-gtk|onerilen|GTK uygulamalarında Breeze görünümü"
+    "paket|cava|cava|onerilen|Panel ses görselleştiricisi"
+    "paket|gettext|gettext|onerilen|Çeviri derleme (msgfmt)"
+    "paket|python3-websockets|python3-websockets|onerilen|Plasmoid yardımcı betikleri"
+    "paket|jetbrains-mono-fonts-all|jetbrains-mono-fonts-all|onerilen|Konsole yazı tipi"
+    "paket|haruna|haruna|opsiyonel|Video oynatıcı cam uyumu"
+    "paket|qt6-qtwebsockets-devel|qt6-qtwebsockets-devel|opsiyonel|Fancy Tasks NG kaynak derlemesi"
+    "arac|cmake|cmake|opsiyonel|Better Blur DX kaynak derlemesi"
+    "arac|git|git-core|opsiyonel|Kaynaktan derleme / depo güncellemesi"
+    "arac|gcc|gcc|opsiyonel|Kaynaktan derleme"
+    "arac|g++|gcc-c++|opsiyonel|Kaynaktan derleme"
+)
+
+qml_root() {
+    local r=""
+    have qtpaths6 && r="$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || true)"
+    [[ -n "$r" ]] || r="$(qmake6 -query QT_INSTALL_QML 2>/dev/null || true)"
+    [[ -n "$r" ]] || r="/usr/lib64/qt6/qml"
+    printf '%s' "$r"
+}
+
+qml_present() {
+    local mod="$1" root path
+    root="$(qml_root)"
+    path="${mod//.//}"
+    [[ -f "$root/$path/qmldir" ]] && return 0
+    # Sürümlü kurulum (Qt5 kalıntısı veya 3. parti eklenti) kontrolü
+    compgen -G "$root/$path.*" >/dev/null 2>&1 && return 0
+    return 1
+}
+
+pkg_installed() {
+    if ! have rpm; then
+        return 2
+    fi
+    rpm -q --quiet "$1" >/dev/null 2>&1
+}
+
+provider_for_qml() {
+    local mod="$1" root path name
+    [[ -n "$DNF" ]] || return 1
+    root="$(qml_root)"
+    path="${mod//.//}"
+    name="$(timeout 25 "$DNF" -q repoquery --whatprovides "$root/$path/qmldir" --qf '%{name}' 2>/dev/null | head -n1 || true)"
+    [[ -z "$name" ]] && name="$(timeout 25 "$DNF" -q repoquery --whatprovides "*/qml/$path/qmldir" --qf '%{name}' 2>/dev/null | head -n1 || true)"
+    [[ -n "$name" ]] || return 1
+    printf '%s' "$name"
+}
+
+# Kurulu plasmoidlerde geçen org.kde.* QML modülleri
+plasmoid_qml_modules() {
+    local dirs=("$HOME/.local/share/plasma/plasmoids" "/usr/share/plasma/plasmoids")
+    local d
+    for d in "${dirs[@]}"; do
+        [[ -d "$d" ]] || continue
+        # LC_ALL=C: tr_TR yerelinde [A-Za-z] sınıfı "i" harfini kapsamaz
+        LC_ALL=C grep -rhoE '^[[:space:]]*import[[:space:]]+org\.kde\.[A-Za-z0-9_.]+' "$d" --include='*.qml' 2>/dev/null \
+            | awk '{print $2}' || true
+    done | sort -u
+}
+
+emit() { # durum tur ad paket onem aciklama
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6"
+}
+
+scan() {
+    local rec tur kimlik saglayici onem aciklama durum
+    local json="${1:-text}"
+
+    if [[ "$json" == "--json" ]]; then
+        printf '{"fedora":%s,"qml_root":"%s","maddeler":[' \
+            "$([[ -n "$DNF" ]] && echo true || echo false)" "$(qml_root)"
+    fi
+
+    if [[ -z "$DNF" ]] || ! have rpm; then
+        if [[ "$json" == "--json" ]]; then
+            printf '],"eksik_sayisi":0,"ortam":"Fedora/dnf5 bulunamadı — tarama yapılamadı"}\n'
+        else
+            printf '# Fedora/dnf5 bulunamadı — bağımlılık taraması yalnız Fedora üzerinde çalışır.\n'
+        fi
+        return 0
+    fi
+
+    local lines=()
+    for rec in "${MANIFEST[@]}"; do
+        IFS='|' read -r tur kimlik saglayici onem aciklama <<< "$rec"
+        durum="eksik"
+        case "$tur" in
+            paket)
+                pkg_installed "$kimlik" && durum="kurulu"
+                ;;
+            arac)
+                have "$kimlik" && durum="kurulu"
+                ;;
+            qml)
+                qml_present "$kimlik" && durum="kurulu"
+                ;;
+        esac
+        lines+=("$(emit "$durum" "$tur" "$kimlik" "$saglayici" "$onem" "$aciklama")")
+    done
+
+    # Kurulu plasmoidlerin istediği ama sistemde bulunmayan QML modülleri
+    local mod provider
+    while IFS= read -r mod; do
+        [[ -n "$mod" ]] || continue
+        qml_present "$mod" && continue
+        provider="$(provider_for_qml "$mod" || true)"
+        lines+=("$(emit "eksik" "qml" "$mod" "${provider:-}" "onerilen" "Plasmoid içe aktarımı (paket: ${provider:-bilinmiyor})")")
+    done < <(plasmoid_qml_modules)
+
+    local eksik=0 line
+    for line in "${lines[@]}"; do
+        [[ "${line%%$'\t'*}" == "eksik" ]] && eksik=$((eksik + 1))
+    done
+
+    if [[ "$json" == "--json" ]]; then
+        local first=1
+        local IFS=$'\t'
+        for line in "${lines[@]}"; do
+            (( first )) || printf ','
+            first=0
+            read -r durum tur kimlik saglayici onem aciklama <<< "$line"
+            printf '{"durum":"%s","tur":"%s","ad":"%s","paket":"%s","onem":"%s","aciklama":"%s"}' \
+                "$durum" "$tur" "$kimlik" "$saglayici" "$onem" "${aciklama//\"/\\\"}"
+        done
+        printf '],"eksik_sayisi":%d,"ortam":"%s"}\n' "$eksik" "$DNF"
+    else
+        printf '# Glass Tema bağımlılık taraması (paket yöneticisi: %s)\n' "$DNF"
+        printf '# durum\ttur\tad\tpaket\tonem\taciklama\n'
+        for line in "${lines[@]}"; do
+            printf '%s\n' "$line"
+        done
+        printf '# eksik: %d\n' "$eksik"
+    fi
+}
+
+missing_packages() {
+    local rec tur kimlik saglayici onem aciklama durum pkg
+    local -a out=()
+    for rec in "${MANIFEST[@]}"; do
+        IFS='|' read -r tur kimlik saglayici onem aciklama <<< "$rec"
+        pkg="$saglayici"
+        [[ -n "$pkg" ]] || continue
+        durum="kurulu"
+        case "$tur" in
+            paket) pkg_installed "$kimlik" || durum="eksik" ;;
+            arac)  have "$kimlik" || durum="eksik" ;;
+        esac
+        [[ "$durum" == "eksik" ]] && out+=("$pkg")
+    done
+
+    local mod provider
+    while IFS= read -r mod; do
+        [[ -n "$mod" ]] || continue
+        qml_present "$mod" && continue
+        provider="$(provider_for_qml "$mod" || true)"
+        [[ -n "$provider" ]] && out+=("$provider")
+    done < <(plasmoid_qml_modules)
+
+    [[ ${#out[@]} -gt 0 ]] || return 0
+    printf '%s\n' "${out[@]}" | awk '!seen[$0]++'
+}
+
+install_missing() {
+    if [[ -z "$DNF" ]] || ! have rpm; then
+        echo "HATA: Paket kurulumu yalnız Fedora (dnf5) üzerinde desteklenir." >&2
+        return 1
+    fi
+    local pkgs_raw
+    pkgs_raw="$(missing_packages)"
+    if [[ -z "$pkgs_raw" ]]; then
+        echo "==> Eksik bağımlılık yok; kurulacak paket bulunmadı."
+        return 0
+    fi
+    local -a packages
+    mapfile -t packages <<< "$pkgs_raw"
+    echo "==> Eksik bağımlılıklar kuruluyor: ${packages[*]}"
+    if have pkexec; then
+        pkexec "$DNF" install -y "${packages[@]}" || {
+            echo "HATA: Paket kurulumu tamamlanmadı. Terminalden: sudo $DNF install ${packages[*]}" >&2
+            return 1
+        }
+    else
+        echo "HATA: pkexec bulunamadı. Terminalden: sudo $DNF install ${packages[*]}" >&2
+        return 1
+    fi
+    echo "==> Kurulum tamamlandı. Değişikliklerin oturuma yansıması için ilgili uygulamayı yeniden başlat."
+}
+
+case "${1:-tara}" in
+    tara|scan)          scan "${2:-text}" ;;
+    paketler|packages)  missing_packages ;;
+    eksikleri-kur|kur|install) install_missing ;;
+    -h|--help|help)
+        cat <<EOF
+Glass Bağımlılık — Glass Tema paketinin sistem bağımlılık denetçisi
+
+Kullanım:
+  glass-bagimlilik tara [--json]   Kurulu/eksik bağımlılıkları listeler (salt okunur)
+  glass-bagimlilik paketler        Eksik paket adlarını tek satırda yazar
+  glass-bagimlilik eksikleri-kur   Eksik paketleri pkexec + dnf5 ile kurar
+
+Tarama sisteme yazmaz; kurulum yalnız açık "eksikleri-kur" çağrısıyla yapılır.
+EOF
+        ;;
+    *)
+        echo "Bilinmeyen komut: $1 (yardım için: glass-bagimlilik --help)" >&2
+        exit 1
+        ;;
+esac

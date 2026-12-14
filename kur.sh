@@ -766,7 +766,7 @@ say "3/8 tema-degistir, glass-login-uygula, güncelleme denetleyici ve Glass Tem
 install -m 755 "$REPO_DIR/bin/tema-degistir" "$HOME/.local/bin/tema-degistir"
 install -m 755 "$REPO_DIR/bin/glass-login-uygula" "$HOME/.local/bin/glass-login-uygula"
 install -m 755 "$REPO_DIR/bin/glass-merkez" "$HOME/.local/bin/glass-merkez"
-for tool in glass-guncelleme-kontrol glass-restart-check glass-zamanli-tema glass-duvarkagidi-esitle glass-simge-renk glass-shell-guncelle; do
+for tool in glass-guncelleme-kontrol glass-restart-check glass-zamanli-tema glass-duvarkagidi-esitle glass-simge-renk glass-shell-guncelle glass-bagimlilik; do
     if [[ -f "$REPO_DIR/bin/$tool" ]]; then
         install -m 755 "$REPO_DIR/bin/$tool" "$HOME/.local/bin/$tool"
     fi
