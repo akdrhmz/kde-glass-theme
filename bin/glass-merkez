@@ -2563,7 +2563,7 @@ class GlassCenterWindow(QMainWindow):
 
         items = info.get("maddeler") or []
         self._dep_items = items
-        tur_labels = {"paket": "RPM paketi", "qml": "QML modülü", "arac": "Araç"}
+        tur_labels = {"paket": "RPM paketi", "qml": "QML modülü", "arac": "Araç", "derleme": "Derleme paketi"}
         onem_order = {"zorunlu": 0, "onerilen": 1, "opsiyonel": 2}
         rows = sorted(
             items,

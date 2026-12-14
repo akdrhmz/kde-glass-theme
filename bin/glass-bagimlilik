@@ -85,6 +85,17 @@ plasmoid_qml_modules() {
     done | sort -u
 }
 
+# KWin kaynak derlemesi için eksik paketler: glass-blur "durum" çıktısından okunur
+# (tek doğruluk kaynağı glass-blur BUILD_DEPS listesi; burada kopyalanmaz).
+build_deps_missing() {
+    local tool
+    tool="$(command -v glass-blur 2>/dev/null || true)"
+    [[ -n "$tool" ]] || return 0
+    "$tool" durum 2>/dev/null \
+        | awk -F': *' '/^Derleme paketleri[[:space:]]*:/{print $2}' \
+        | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | awk 'NF' || true
+}
+
 emit() { # durum tur ad paket onem aciklama
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6"
 }
@@ -133,6 +144,13 @@ scan() {
         provider="$(provider_for_qml "$mod" || true)"
         lines+=("$(emit "eksik" "qml" "$mod" "${provider:-}" "onerilen" "Plasmoid içe aktarımı (paket: ${provider:-bilinmiyor})")")
     done < <(plasmoid_qml_modules)
+
+    # KWin kaynak derlemesi (kwin-devel + kf6-*-devel) için eksik paketler
+    local bpkg
+    while IFS= read -r bpkg; do
+        [[ -n "$bpkg" ]] || continue
+        lines+=("$(emit "eksik" "derleme" "$bpkg" "$bpkg" "onerilen" "KWin kaynaktan derleme bağımlılığı (glass-blur)")")
+    done < <(build_deps_missing)
 
     local eksik=0 line
     for line in "${lines[@]}"; do
@@ -183,11 +201,18 @@ missing_packages() {
         [[ -n "$provider" ]] && out+=("$provider")
     done < <(plasmoid_qml_modules)
 
+    local bpkg
+    while IFS= read -r bpkg; do
+        [[ -n "$bpkg" ]] || continue
+        out+=("$bpkg")
+    done < <(build_deps_missing)
+
     [[ ${#out[@]} -gt 0 ]] || return 0
     printf '%s\n' "${out[@]}" | awk '!seen[$0]++'
 }
 
 install_missing() {
+    local dry="${1:-}"
     if [[ -z "$DNF" ]] || ! have rpm; then
         echo "HATA: Paket kurulumu yalnız Fedora (dnf5) üzerinde desteklenir." >&2
         return 1
@@ -200,6 +225,10 @@ install_missing() {
     fi
     local -a packages
     mapfile -t packages <<< "$pkgs_raw"
+    if [[ "$dry" == "--kuru" ]]; then
+        echo "==> (kuru çalışma) Kurulacak ${#packages[@]} paket: ${packages[*]}"
+        return 0
+    fi
     echo "==> Eksik bağımlılıklar kuruluyor: ${packages[*]}"
     if have pkexec; then
         pkexec "$DNF" install -y "${packages[@]}" || {
@@ -216,7 +245,7 @@ install_missing() {
 case "${1:-tara}" in
     tara|scan)          scan "${2:-text}" ;;
     paketler|packages)  missing_packages ;;
-    eksikleri-kur|kur|install) install_missing ;;
+    eksikleri-kur|kur|install) install_missing "${2:-}" ;;
     -h|--help|help)
         cat <<EOF
 Glass Bağımlılık — Glass Tema paketinin sistem bağımlılık denetçisi
@@ -225,6 +254,7 @@ Kullanım:
   glass-bagimlilik tara [--json]   Kurulu/eksik bağımlılıkları listeler (salt okunur)
   glass-bagimlilik paketler        Eksik paket adlarını tek satırda yazar
   glass-bagimlilik eksikleri-kur   Eksik paketleri pkexec + dnf5 ile kurar
+  glass-bagimlilik eksikleri-kur --kuru  Yalnız kurulacak paketleri listeler (kurulum yapmaz)
 
 Tarama sisteme yazmaz; kurulum yalnız açık "eksikleri-kur" çağrısıyla yapılır.
 EOF
