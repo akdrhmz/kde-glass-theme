@@ -6,6 +6,8 @@
 @define-color accent_color #f0a982;
 @define-color accent_bg_color #e5966a;
 @define-color accent_fg_color #14181e;
+@define-color theme_selected_bg_color #5a321f;
+@define-color theme_selected_fg_color #faf6f2;
 
 @define-color window_bg_color #14181e;
 @define-color window_fg_color #eef2f6;
@@ -145,4 +147,11 @@ windowcontrols > button.close:backdrop,
 windowcontrols > button.maximize:backdrop,
 windowcontrols > button.minimize:backdrop {
     background-color: rgba(122, 134, 148, 0.45);
+}
+
+/* Selected rows/labels use the deep selection shade; accent stays on progress/switch */
+selection,
+*:selected {
+    background-color: #5a321f;
+    color: #faf6f2;
 }

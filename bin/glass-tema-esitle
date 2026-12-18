@@ -138,3 +138,9 @@ if [[ -f "$STAMP_FILE" ]]; then
     fi
     fi
 fi
+
+# AccentColor uygulaması seçim paletini parlak vurguya çevirmiş olabilir; okunaklı
+# [Colors:Selection] değerlerini etkin açık/koyu moda göre geri sabitle.
+for _sel in "$(dirname "${BASH_SOURCE[0]}")/glass-secim-renk" "$HOME/.local/bin/glass-secim-renk"; do
+    if [[ -x "$_sel" ]]; then "$_sel" --mod auto >/dev/null 2>&1 || true; break; fi
+done

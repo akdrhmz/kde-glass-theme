@@ -320,15 +320,15 @@
 <path id="itemview-pressed-topleft" d="m 52,1188 0,4 -4,0 0,-4 z"/>
 <path id="itemview-pressed-bottomleft" d="m 48,1200 4,0 0,4 -4,0 z"/>
 </g>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled-top" d="m 85,1187 h 8 v 4 h -8 z"/>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled-bottom" d="m 85,1202.5 h 8 v 4 h -8 z"/>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled" d="m 85,1193 8,0 0,8 -8,0 z"/>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled-right" d="m 95,1193 h 4 v 8 h -4 z"/>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled-topright" d="m 95,1187 4,0 0,4 -4,0 z"/>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled-bottomright" d="m 95,1202.5 4,0 0,4 -4,0 z"/>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled-left" d="m 79,1193 h 4 v 8 h -4 z"/>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled-topleft" d="m 83,1187 0,4 -4,0 0,-4 z"/>
-<path style="fill:#d47a4a;fill-rule:evenodd" id="itemview-toggled-bottomleft" d="m 79,1202.5 4,0 0,4 -4,0 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled-top" d="m 85,1187 h 8 v 4 h -8 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled-bottom" d="m 85,1202.5 h 8 v 4 h -8 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled" d="m 85,1193 8,0 0,8 -8,0 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled-right" d="m 95,1193 h 4 v 8 h -4 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled-topright" d="m 95,1187 4,0 0,4 -4,0 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled-bottomright" d="m 95,1202.5 4,0 0,4 -4,0 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled-left" d="m 79,1193 h 4 v 8 h -4 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled-topleft" d="m 83,1187 0,4 -4,0 0,-4 z"/>
+<path style="fill:#5e341e;fill-rule:evenodd" id="itemview-toggled-bottomleft" d="m 79,1202.5 4,0 0,4 -4,0 z"/>
 <use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-top" xlink:href="#itemview-toggled-top" transform="translate(-63.5,-0.20507813)"/>
 <use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-bottom" xlink:href="#itemview-toggled-bottom" transform="translate(-63.5,0.2947998)"/>
 <use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused" xlink:href="#itemview-toggled" transform="translate(-63.75,0)"/>

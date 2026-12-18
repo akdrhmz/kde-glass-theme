@@ -335,15 +335,15 @@
 <path id="itemview-pressed-bottomleft" d="m 48,1200 4,0 0,4 -4,0 z"/>
 </g>
 </g>
-<rect width="8" x="85" y="1187" height="4" style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled-top"/>
-<rect width="8" x="85" y="1202.5" height="4" style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottom"/>
-<path style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled" d="m 85,1193 8,0 0,8 -8,0 z"/>
-<rect width="4" x="95" y="1193" height="8" style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled-right"/>
-<path style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled-topright" d="m 95,1187 4,0 0,4 -4,0 z"/>
-<path style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottomright" d="m 95,1202.5 4,0 0,4 -4,0 z"/>
-<rect width="4" x="79" y="1193" height="8" style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled-left"/>
-<path style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled-topleft" d="m 83,1187 0,4 -4,0 0,-4 z"/>
-<path style="fill:#e5966a;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottomleft" d="m 79,1202.5 4,0 0,4 -4,0 z"/>
+<rect width="8" x="85" y="1187" height="4" style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-top"/>
+<rect width="8" x="85" y="1202.5" height="4" style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottom"/>
+<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled" d="m 85,1193 8,0 0,8 -8,0 z"/>
+<rect width="4" x="95" y="1193" height="8" style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-right"/>
+<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-topright" d="m 95,1187 4,0 0,4 -4,0 z"/>
+<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottomright" d="m 95,1202.5 4,0 0,4 -4,0 z"/>
+<rect width="4" x="79" y="1193" height="8" style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-left"/>
+<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-topleft" d="m 83,1187 0,4 -4,0 0,-4 z"/>
+<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottomleft" d="m 79,1202.5 4,0 0,4 -4,0 z"/>
 <use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-top" xlink:href="#itemview-toggled-top" transform="translate(-63.5,-0.20507813)"/>
 <use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-bottom" xlink:href="#itemview-toggled-bottom" transform="translate(-63.5,0.2947998)"/>
 <use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused" xlink:href="#itemview-toggled" transform="translate(-63.75,0)"/>

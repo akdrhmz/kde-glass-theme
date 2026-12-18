@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Glass tema: seçili öğe paletini okunaklı tut.
+
+KDE'nin AccentColor katmanı seçim zeminini parlak vurgu rengiyle, seçim metnini
+de zeminle aynı tona yakın bir renkle değiştirebiliyor (Dolphin Aygıtlar disk
+satırı, kapasite çubuğu, diğer seçili alanlar). Bu betik kdeglobals içindeki
+[Colors:Selection] grubunu koyu, sıcak bir vurgu tonu + açık ön planla sabitler.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+
+PALETTES = {
+    "light": {
+        "BackgroundNormal": "94,52,30",
+        "BackgroundAlternate": "78,42,24",
+        "DecorationFocus": "212,122,74",
+        "DecorationHover": "212,122,74",
+        "ForegroundActive": "255,255,255",
+        "ForegroundInactive": "200,188,180",
+        "ForegroundLink": "255,203,133",
+        "ForegroundNegative": "255,138,146",
+        "ForegroundNeutral": "255,196,135",
+        "ForegroundNormal": "255,255,255",
+        "ForegroundPositive": "153,224,171",
+        "ForegroundVisited": "205,168,255",
+    },
+    "dark": {
+        "BackgroundNormal": "90,50,31",
+        "BackgroundAlternate": "76,41,24",
+        "DecorationFocus": "229,150,106",
+        "DecorationHover": "229,150,106",
+        "ForegroundActive": "255,255,255",
+        "ForegroundInactive": "196,184,176",
+        "ForegroundLink": "255,203,133",
+        "ForegroundNegative": "255,138,146",
+        "ForegroundNeutral": "255,196,135",
+        "ForegroundNormal": "250,246,242",
+        "ForegroundPositive": "153,224,171",
+        "ForegroundVisited": "205,168,255",
+    },
+}
+
+
+def detect_mode() -> str:
+    reader = shutil.which("kreadconfig6")
+    if not reader:
+        return "light"
+    for group, key in (("General", "ColorScheme"), ("KDE", "LookAndFeelPackage")):
+        try:
+            value = subprocess.check_output(
+                [reader, "--file", "kdeglobals", "--group", group, "--key", key],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip().lower()
+        except Exception:
+            value = ""
+        if any(token in value for token in ("dark", "glassdark")):
+            return "dark"
+    return "light"
+
+
+def normalize_mode(mode: str) -> str:
+    value = (mode or "").strip().lower()
+    if value in {"auto", ""}:
+        return detect_mode()
+    return "dark" if value in {"dark", "koyu", "1"} else "light"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mod", default="auto")
+    args = parser.parse_args()
+
+    kwrite = shutil.which("kwriteconfig6")
+    if not kwrite:
+        print("kwriteconfig6 bulunamadı; seçim paleti yazılmadı.", file=sys.stderr)
+        return 1
+
+    palette = PALETTES[normalize_mode(args.mod)]
+    for key, value in palette.items():
+        subprocess.run(
+            [kwrite, "--file", "kdeglobals", "--group", "Colors:Selection", "--key", key, value],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

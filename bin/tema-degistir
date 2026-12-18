@@ -191,6 +191,11 @@ fi
 if ! ACCENT_ERR="$("${QT_RUN_ENV[@]}" plasma-apply-colorscheme --accent-color "$ACCENT" 2>&1)"; then
     warn "Vurgu rengi canlı uygulanamadı ($ACCENT): $ACCENT_ERR"
 fi
+# KDE AccentColor katmanı seçim zeminini parlak vurguya çevirip metin/kapasite çubuğunu
+# aynı tona düşürebiliyor; [Colors:Selection] paletini koyu vurgu tonuna geri sabitle.
+for _sel in "$(dirname "${BASH_SOURCE[0]}")/glass-secim-renk" "$HOME/.local/bin/glass-secim-renk"; do
+    if [[ -x "$_sel" ]]; then "$_sel" --mod "$TUI_MODE" >/dev/null 2>&1 || true; break; fi
+done
 kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle "$WIDGET_STYLE"
 if ! $LNF_SKIP; then
     kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage "$LNF"

@@ -171,13 +171,30 @@ def apply_accent(dark_hex: str, light_hex: str, mode: str):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    sel_helper = Path(__file__).resolve().with_name("glass-secim-renk")
+    if not sel_helper.exists():
+        sel_helper = HOME / ".local/bin/glass-secim-renk"
+    if sel_helper.exists():
+        subprocess.run(
+            [str(sel_helper), "--mod", "dark" if mode == "koyu" else "light"],
+            check=False,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    sel_bg = "#5a321f" if mode == "koyu" else "#5e341e"
+    sel_fg = "#faf6f2" if mode == "koyu" else "#ffffff"
     gtk3_css = (
-        f"@define-color theme_selected_bg_color {active};\n"
-        f"@define-color theme_selected_fg_color {fg};\n"
-        f"button.suggested-action, switch:checked, progressbar progress, scale highlight, selection, *:selected {{\n"
+        f"@define-color theme_selected_bg_color {sel_bg};\n"
+        f"@define-color theme_selected_fg_color {sel_fg};\n"
+        f"button.suggested-action, switch:checked, progressbar progress, scale highlight {{\n"
         f"    background-color: {active};\n"
         f"    border-color: {active};\n"
         f"    color: {fg};\n"
+        f"}}\n"
+        f"selection, *:selected {{\n"
+        f"    background-color: {sel_bg};\n"
+        f"    color: {sel_fg};\n"
         f"}}\n"
         f"entry:focus, spinbutton:focus-within {{ border-color: {active}; }}\n"
     )
@@ -185,10 +202,16 @@ def apply_accent(dark_hex: str, light_hex: str, mode: str):
         f"@define-color accent_bg_color {active};\n"
         f"@define-color accent_color {active};\n"
         f"@define-color accent_fg_color {fg};\n"
+        f"@define-color theme_selected_bg_color {sel_bg};\n"
+        f"@define-color theme_selected_fg_color {sel_fg};\n"
         f":root {{\n"
         f"    --accent-bg-color: {active};\n"
         f"    --accent-color: {active};\n"
         f"    --accent-fg-color: {fg};\n"
+        f"}}\n"
+        f"selection, *:selected {{\n"
+        f"    background-color: {sel_bg};\n"
+        f"    color: {sel_fg};\n"
         f"}}\n"
     )
     variant = "glass-dark" if mode == "koyu" else "glass-light"
