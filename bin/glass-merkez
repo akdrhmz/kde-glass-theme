@@ -63,7 +63,47 @@ WALL_SYNC_FILE = THEME_STATE_DIR / "wallpaper-sync.json"
 BLUR_PREFS_FILE = THEME_STATE_DIR / "blur-prefs.json"
 TRAY_AUTOSTART_FILE = HOME / ".config/autostart/glass-merkez-tray.desktop"
 EXTRA_CLASSES_FILE = STATE_DIR / "extra-classes"
+EXTRA_OPACITY_FILE = STATE_DIR / "extra-opacity.json"
 DEFAULT_WALLPAPER = HOME / "Pictures/Wallpapers/hummingbird-lily-clean.jpg"
+
+
+def read_extra_opacity() -> tuple[int, int]:
+    """Ek cam opaklığı: önce etkin KWin kuralı, yoksa kaydedilmiş tercih, yoksa varsayılan.
+
+    Kural yalnızca ek sınıf listesi doluyken yazılır; liste boşken değerlerin
+    kaybolmaması için tercih ayrı JSON dosyasında tutulur.
+    """
+    act_raw = kread("kwinrulesrc", "glass-blur-extra", "opacityactive", "")
+    inact_raw = kread("kwinrulesrc", "glass-blur-extra", "opacityinactive", "")
+    if not act_raw or not inact_raw:
+        try:
+            saved = json.loads(EXTRA_OPACITY_FILE.read_text(encoding="utf-8"))
+            if isinstance(saved, dict):
+                if not act_raw:
+                    act_raw = str(saved.get("active", ""))
+                if not inact_raw:
+                    inact_raw = str(saved.get("inactive", ""))
+        except Exception:
+            pass
+    try:
+        act = int(act_raw)
+    except ValueError:
+        act = 92
+    try:
+        inact = int(inact_raw)
+    except ValueError:
+        inact = 88
+    return max(65, min(100, act)), max(60, min(100, inact))
+
+
+def write_extra_opacity(active: int, inactive: int):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = EXTRA_OPACITY_FILE.with_suffix(".json.tmp")
+    tmp.write_text(
+        json.dumps({"active": int(active), "inactive": int(inactive)}),
+        encoding="utf-8",
+    )
+    os.replace(tmp, EXTRA_OPACITY_FILE)
 
 APP_NAME = "Glass Tema Merkezi"
 APP_TAGLINE = "KDE Plasma 6 buzlu cam masaüstü — tema, panel, giriş ekranı ve Better Blur DX yönetimi"
@@ -529,6 +569,7 @@ def detect_active_blur_preset(mode: str) -> str | None:
     bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
     grp = "Effect-better-blur-dx" if bbdx else "Effect-blur"
     try:
+        ext_act, ext_inact = read_extra_opacity()
         cur = (
             int(kread("kwinrc", grp, "BlurStrength", "15")),
             int(kread("kwinrc", grp, "NoiseStrength", "3")),
@@ -537,8 +578,8 @@ def detect_active_blur_preset(mode: str) -> str | None:
             int(kread("kwinrulesrc", "glass-blur-browsers", "opacityactive", "94")),
             int(kread("kwinrulesrc", "glass-blur-browsers", "opacityinactive", "88")),
             read_kvantum_opacity(mode),
-            int(kread("kwinrulesrc", "glass-blur-extra", "opacityactive", "92")),
-            int(kread("kwinrulesrc", "glass-blur-extra", "opacityinactive", "88")),
+            ext_act,
+            ext_inact,
         )
     except ValueError:
         return None
@@ -2482,16 +2523,9 @@ class GlassCenterWindow(QMainWindow):
             brw_inact = 88
         self.brw_opa_act_slider.setValue(max(75, min(100, brw_act)))
         self.brw_opa_inact_slider.setValue(max(70, min(100, brw_inact)))
-        try:
-            ext_act = int(kread("kwinrulesrc", "glass-blur-extra", "opacityactive", "92"))
-        except ValueError:
-            ext_act = 92
-        try:
-            ext_inact = int(kread("kwinrulesrc", "glass-blur-extra", "opacityinactive", "88"))
-        except ValueError:
-            ext_inact = 88
-        self.extra_opa_act_slider.setValue(max(65, min(100, ext_act)))
-        self.extra_opa_inact_slider.setValue(max(60, min(100, ext_inact)))
+        ext_act, ext_inact = read_extra_opacity()
+        self.extra_opa_act_slider.setValue(ext_act)
+        self.extra_opa_inact_slider.setValue(ext_inact)
         kv_def = 68 if mode == "koyu" else 76
         if "kvantum" in self._slider_rows:
             self._slider_rows["kvantum"]["default"] = kv_def
@@ -3452,6 +3486,7 @@ class GlassCenterWindow(QMainWindow):
         extra_act = self.extra_opa_act_slider.value()
         extra_inact = self.extra_opa_inact_slider.value()
         kv_opa = self.kv_opa_slider.value()
+        write_extra_opacity(extra_act, extra_inact)
         mode = detect_active_mode()
         if self.chromium_x11_cb.isChecked() != chromium_xwayland_enabled():
             set_chromium_xwayland(self.chromium_x11_cb.isChecked())
@@ -3570,7 +3605,8 @@ class GlassCenterWindow(QMainWindow):
         cr_note = " • Chromium: XWayland cam" if chromium_xwayland_enabled() else ""
         self.status_lbl.setText(
             f"Uygulandı: Blur={bval}/{nval}, Sistem=%{opa_act}/%{opa_inact}, "
-            f"Tarayıcı=%{brw_act}/%{brw_inact}, Kvantum=%{kv_opa}{ff_note}{cr_note}"
+            f"Tarayıcı=%{brw_act}/%{brw_inact}, Ek=%{extra_act}/%{extra_inact}, "
+            f"Kvantum=%{kv_opa}{ff_note}{cr_note}"
         )
         self.refresh_state()
 

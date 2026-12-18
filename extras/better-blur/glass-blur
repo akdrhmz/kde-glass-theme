@@ -487,7 +487,7 @@ restore_stock_blur() {
 apply_kwin_rules() {
     echo "==> KWin pencere kuralları uygulanıyor (sistem uygulamaları + tarayıcılar + ek cam listesi)..."
     python3 - <<'PY'
-import os, re, configparser
+import os, re, configparser, json
 
 p = os.path.expanduser("~/.config/kwinrulesrc")
 cfg = configparser.RawConfigParser()
@@ -514,8 +514,20 @@ app_act = cfg.get("glass-blur-apps", "opacityactive", fallback="80")
 app_inact = cfg.get("glass-blur-apps", "opacityinactive", fallback="74")
 brw_act = cfg.get("glass-blur-browsers", "opacityactive", fallback="94")
 brw_inact = cfg.get("glass-blur-browsers", "opacityinactive", fallback="88")
-ext_act = cfg.get("glass-blur-extra", "opacityactive", fallback="92")
-ext_inact = cfg.get("glass-blur-extra", "opacityinactive", fallback="88")
+ext_act = cfg.get("glass-blur-extra", "opacityactive", fallback="")
+ext_inact = cfg.get("glass-blur-extra", "opacityinactive", fallback="")
+if not ext_act or not ext_inact:
+    extra_saved = {}
+    try:
+        state_path = os.path.expanduser("~/.local/state/glass-blur/extra-opacity.json")
+        with open(state_path, encoding="utf-8") as fh:
+            loaded = json.load(fh)
+        if isinstance(loaded, dict):
+            extra_saved = loaded
+    except Exception:
+        pass
+    ext_act = ext_act or str(extra_saved.get("active", "92"))
+    ext_inact = ext_inact or str(extra_saved.get("inactive", "88"))
 
 put_rule("glass-blur-apps", {
     "Description": "Glass Blur — Sistem Uygulamaları (QML + KCalc)",
