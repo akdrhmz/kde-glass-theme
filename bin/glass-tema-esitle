@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Glass tema dosyalarını depodaki güncel sürümle eşitler ve eski kopyaları onarır.
+# Amaç: güncelleme sonrası kurulu tema dosyalarının sessizce eski kalmasını
+# engellemek (Kvantum SVG/önbellek, GTK CSS, Plasma/Aurorae varlıkları).
+# Kullanıcı yetkisi yeterlidir; sistem genelindeki dosyalara dokunmaz.
+
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme"
+CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+STATE_FILE="$STATE_DIR/assets-sha"
+STAMP_FILE="$STATE_DIR/assets-updated"
+
+QUIET=false
+case "${1:-}" in
+    -q|--quiet) QUIET=true; shift ;;
+esac
+
+find_repo_dir() {
+    local cand
+    for cand in \
+        "${1:-}" \
+        "${GLASS_REPO:-}" \
+        "$(cat "$STATE_DIR/repo-path" 2>/dev/null || true)" \
+        "$HOME/Projeler/KDE/kde-glass-theme" \
+        "$HOME/Projeler/kde-glass-theme" \
+        "$HOME/kde-glass-theme"; do
+        [[ -n "$cand" && -d "$cand/themes/kvantum" && -d "$cand/themes/color-schemes" ]] || continue
+        printf '%s\n' "$cand"
+        return 0
+    done
+    return 1
+}
+
+REPO_DIR="$(find_repo_dir "${1:-}")" || exit 0
+
+say() { $QUIET || printf '%s\n' "$*"; }
+
+theme_hash() {
+    (
+        cd "$REPO_DIR"
+        find themes/kvantum themes/color-schemes themes/plasma themes/aurorae \
+             themes/look-and-feel themes/konsole themes/gtk \
+             -type f -print0 2>/dev/null |
+            sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}'
+    )
+}
+
+need_sync=false
+new_hash="$(theme_hash)"
+old_hash=""
+[[ -f "$STATE_FILE" ]] && old_hash="$(tr -d '[:space:]' < "$STATE_FILE" 2>/dev/null || true)"
+if [[ "$new_hash" != "$old_hash" ]]; then
+    need_sync=true
+fi
+
+# Kurulu kopya eksik ya da farklıysa (ör. kısmi güncelleme, eski kurulum) onar.
+check_kv_copy() {
+    local base="$1" theme file
+    for theme in Glass GlassLight GlassDark; do
+        for file in "$theme.kvconfig" "$theme.svg"; do
+            if ! cmp -s "$REPO_DIR/themes/kvantum/$theme/$file" "$base/Kvantum/$theme/$file" 2>/dev/null; then
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+if ! $need_sync; then
+    if check_kv_copy "$CONFIG_HOME" || check_kv_copy "$DATA_HOME"; then
+        need_sync=true
+    fi
+fi
+
+if $need_sync; then
+    mkdir -p "$STATE_DIR" \
+        "$DATA_HOME/color-schemes" "$DATA_HOME/plasma/desktoptheme" \
+        "$DATA_HOME/plasma/look-and-feel" "$DATA_HOME/Kvantum" \
+        "$DATA_HOME/aurorae/themes" "$DATA_HOME/konsole" \
+        "$CONFIG_HOME/Kvantum" "$CONFIG_HOME/gtk-3.0" "$CONFIG_HOME/gtk-4.0"
+
+    cp -a "$REPO_DIR/themes/color-schemes/." "$DATA_HOME/color-schemes/"
+    cp -a "$REPO_DIR/themes/plasma/." "$DATA_HOME/plasma/desktoptheme/"
+    cp -a "$REPO_DIR/themes/look-and-feel/." "$DATA_HOME/plasma/look-and-feel/"
+    cp -a "$REPO_DIR/themes/aurorae/." "$DATA_HOME/aurorae/themes/"
+    cp -a "$REPO_DIR/themes/konsole/." "$DATA_HOME/konsole/"
+    cp -a "$REPO_DIR/themes/kvantum/." "$DATA_HOME/Kvantum/"
+    cp -a "$REPO_DIR/themes/kvantum/." "$CONFIG_HOME/Kvantum/"
+    if [[ -d "$REPO_DIR/themes/gtk/gtk-3.0" ]]; then
+        cp -a "$REPO_DIR/themes/gtk/gtk-3.0/." "$CONFIG_HOME/gtk-3.0/"
+    fi
+    if [[ -d "$REPO_DIR/themes/gtk/gtk-4.0" ]]; then
+        cp -a "$REPO_DIR/themes/gtk/gtk-4.0/." "$CONFIG_HOME/gtk-4.0/"
+    fi
+
+    # Kvantum/Plasma çalışan süreçlerde SVG'yi yeniden okuyabilmesi için önbellekleri tazele.
+    rm -rf "$CACHE_HOME/Kvantum" "$CACHE_HOME/kvantum" 2>/dev/null || true
+    rm -f "$CACHE_HOME"/icon-cache.kcache "$CACHE_HOME"/plasma_theme_glass-*.kcache 2>/dev/null || true
+
+    printf '%s\n' "$new_hash" > "$STATE_FILE"
+    date +%s > "$STAMP_FILE"
+    command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+    say "Glass tema dosyaları eşitlendi ($REPO_DIR)."
+fi
+
+# Hâlâ eski görünen açık Qt uygulamalarını bildir (süreç, tema dosyasından önce açıldıysa).
+if [[ -f "$STAMP_FILE" ]]; then
+    stamp="$(cat "$STAMP_FILE" 2>/dev/null || echo 0)"
+    now="$(date +%s)"
+    # Yalnız güncelleme sonrası ilk 15 dakikada eski süreç uyarısı ver.
+    if [[ "$stamp" =~ ^[0-9]+$ ]] && (( now - stamp <= 900 )); then
+    stale=""
+    for name in dolphin kate konsole okular ark gwenview spectacle haruna kcalc elisa systemsettings kinfocenter discover; do
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] || continue
+            [[ "$pid" == "$$" ]] && continue
+            petimes="$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+            if [[ "$petimes" =~ ^[0-9]+$ ]] && (( petimes > now - stamp )); then
+                case " $stale " in *" $name "*) ;; *) stale="$stale $name" ;; esac
+            fi
+        done < <(pgrep -x "$name" 2>/dev/null || true)
+    done
+    if [[ -n "${stale// /}" ]]; then
+        seen_file="$STATE_DIR/restart-notified"
+        token="$stamp:$stale"
+        if [[ "$(cat "$seen_file" 2>/dev/null || true)" != "$token" ]]; then
+            printf '%s\n' "$token" > "$seen_file"
+            say "Yeni tema için yeniden başlatılması gereken açık uygulamalar:$stale"
+            if command -v notify-send >/dev/null 2>&1 && [[ "${GLASS_NO_NOTIFY:-0}" != "1" ]]; then
+                notify-send -a "Glass Tema Merkezi" -u normal -i preferences-desktop-theme \
+                    "Glass tema dosyaları güncellendi" \
+                    "Yeni görünüm için şu açık uygulamaları yeniden başlat:${stale}" \
+                    >/dev/null 2>&1 || true
+            fi
+        fi
+    fi
+    fi
+fi

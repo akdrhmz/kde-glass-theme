@@ -466,7 +466,7 @@ fi
 
 for asset in themes/color-schemes themes/plasma themes/kvantum themes/aurorae \
     themes/look-and-feel themes/konsole themes/logout fonts plasmoids wallpaper \
-    bin/tema-degistir bin/glass-login-uygula bin/glass-merkez configs/panel-duzeni-kur.js VERSION; do
+    bin/tema-degistir bin/glass-login-uygula bin/glass-merkez bin/glass-tema-esitle configs/panel-duzeni-kur.js VERSION; do
     if [[ ! -e "$REPO_DIR/$asset" ]]; then
         fail "Depo varlığı eksik: $asset"
         exit 1
@@ -766,7 +766,7 @@ say "3/8 tema-degistir, glass-login-uygula, güncelleme denetleyici ve Glass Tem
 install -m 755 "$REPO_DIR/bin/tema-degistir" "$HOME/.local/bin/tema-degistir"
 install -m 755 "$REPO_DIR/bin/glass-login-uygula" "$HOME/.local/bin/glass-login-uygula"
 install -m 755 "$REPO_DIR/bin/glass-merkez" "$HOME/.local/bin/glass-merkez"
-for tool in glass-guncelleme-kontrol glass-restart-check glass-zamanli-tema glass-duvarkagidi-esitle glass-simge-renk glass-shell-guncelle glass-bagimlilik; do
+for tool in glass-guncelleme-kontrol glass-restart-check glass-zamanli-tema glass-duvarkagidi-esitle glass-simge-renk glass-shell-guncelle glass-bagimlilik glass-tema-esitle; do
     if [[ -f "$REPO_DIR/bin/$tool" ]]; then
         install -m 755 "$REPO_DIR/bin/$tool" "$HOME/.local/bin/$tool"
     fi

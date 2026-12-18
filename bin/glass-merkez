@@ -1160,6 +1160,23 @@ class GlassCenterWindow(QMainWindow):
         root.addLayout(status_row)
 
         self._switch_page(0)
+        QTimer.singleShot(250, self._auto_sync_assets)
+
+    def _auto_sync_assets(self):
+        """Kurulu tema dosyalarını depoyla otomatik eşitle; eski kopya/önbellek varsa onar."""
+        try:
+            tool = find_tool("glass-tema-esitle")
+            if not tool:
+                cand = Path(__file__).resolve().parent / "glass-tema-esitle"
+                if cand.is_file():
+                    tool = str(cand)
+            if not tool:
+                return
+            r = subprocess.run([tool, "--quiet"], capture_output=True, text=True, timeout=10)
+            if r.returncode != 0:
+                return
+        except Exception:
+            return
 
     def _wrap_scroll(self, widget: QWidget) -> QScrollArea:
         sa = QScrollArea()

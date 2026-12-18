@@ -5,6 +5,12 @@ MODE="${1:-toggle}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/glass-theme"
+
+# Tema dosyaları güncel depoyla otomatik eşitlenir (güncelleme sonrası eski kopya kalmasın).
+for _sync in "$(dirname "${BASH_SOURCE[0]}")/glass-tema-esitle" "$HOME/.local/bin/glass-tema-esitle"; do
+    if [[ -x "$_sync" ]]; then "$_sync" --quiet || true; break; fi
+done
+
 CUR_LNF="$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage 2>/dev/null || true)"
 
 if [[ "$MODE" == "toggle" || "$MODE" == "degistir" || "$MODE" == "değiştir" ]]; then
