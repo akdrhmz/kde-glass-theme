@@ -965,8 +965,38 @@ if dk.startswith("#") and lt.startswith("#"):
 PY
 fi
 if have microsoft-edge-beta; then
-    cp -a "$REPO_DIR/browsers/edge/microsoft-edge-beta.desktop" "$DATA_HOME/applications/microsoft-edge-beta.desktop"
-    record "Edge" "başlatıcı kuruldu"
+    EDGE_DEST="$DATA_HOME/applications/microsoft-edge-beta.desktop"
+    if [[ -f "$STATE_DIR/chromium-xwayland" ]]; then
+        # XWayland cam modu etkinse mevcut başlatıcıyı Wayland'e geri ezme; temiz X11 bayraklarını koru.
+        [[ -f "$EDGE_DEST" ]] || cp -a "$REPO_DIR/browsers/edge/microsoft-edge-beta.desktop" "$EDGE_DEST"
+        python3 - "$EDGE_DEST" <<'PY' 2>/dev/null || true
+import re, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+txt = p.read_text(encoding="utf-8", errors="ignore")
+out = []
+for ln in txt.splitlines():
+    if ln.startswith("Exec="):
+        ln = re.sub(r"\s+--gtk-version=\d+", "", ln)
+        ln = re.sub(r",?WaylandWindowDecorations,?", lambda m: "," if (m.group(0).startswith(",") and m.group(0).endswith(",")) else "", ln)
+        ln = re.sub(r"\s+--enable-features=UseOzonePlatform(?=\s|$)", "", ln)
+        ln = re.sub(r"\s+--enable-features=(?=\s|$)", "", ln)
+        if "--ozone-platform=" in ln:
+            ln = re.sub(r"--ozone-platform=\S+", "--ozone-platform=x11", ln)
+        elif "--ozone-platform-hint=" in ln:
+            ln = re.sub(r"--ozone-platform-hint=\S+", "--ozone-platform=x11", ln)
+        else:
+            parts = ln[5:].strip().split(None, 1)
+            if parts:
+                ln = f"Exec={parts[0]} --ozone-platform=x11" + (f" {parts[1]}" if len(parts) > 1 else "")
+    out.append(ln)
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+        record "Edge" "XWayland başlatıcı korundu/temizlendi"
+    else
+        cp -a "$REPO_DIR/browsers/edge/microsoft-edge-beta.desktop" "$EDGE_DEST"
+        record "Edge" "başlatıcı kuruldu"
+    fi
 else
     record "Edge" "kurulu değil (atlandı)"
 fi
@@ -1043,6 +1073,10 @@ else
     record "ana tema" "BAŞARISIZ"
 fi
 kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+# Kurulu cihazda Better Blur DX zaten etkinse yükseltme sonrası KWin kurallarını (popup koruması dahil) otomatik tazele
+if [[ "$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)" == "true" ]] && [[ -x "$HOME/.local/bin/glass-blur" ]]; then
+    "$HOME/.local/bin/glass-blur" kurallar-yenile >/dev/null 2>&1 || true
+fi
 busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------------------

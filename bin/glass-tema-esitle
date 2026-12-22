@@ -99,10 +99,76 @@ if $need_sync; then
     rm -rf "$CACHE_HOME/Kvantum" "$CACHE_HOME/kvantum" 2>/dev/null || true
     rm -f "$CACHE_HOME"/icon-cache.kcache "$CACHE_HOME"/plasma_theme_glass-*.kcache 2>/dev/null || true
 
+    # Kullanıcının özel/duvar kağıdı vurgu rengi varsa güncel kvantum-base şablonuna yeniden uygula
+    # (eski kvantum-base yüzünden SVG/tooltip/seçim düzeltmeleri kaybolmasın).
+    for _simge in "$(dirname "${BASH_SOURCE[0]}")/glass-simge-renk" "$HOME/.local/bin/glass-simge-renk"; do
+        if [[ -x "$_simge" && -f "$STATE_DIR/accent.json" ]]; then
+            python3 - "$STATE_DIR/accent.json" "$_simge" <<'PY' 2>/dev/null || true
+import json, subprocess, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+dk, lt = d.get("dark", ""), d.get("light", "")
+if dk.startswith("#") and lt.startswith("#"):
+    subprocess.run([sys.argv[2], "--kvantum-only", dk, lt, "--no-login-sync"],
+                   check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+PY
+            break
+        fi
+    done
+
     printf '%s\n' "$new_hash" > "$STATE_FILE"
     date +%s > "$STAMP_FILE"
     command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
     say "Glass tema dosyaları eşitlendi ($REPO_DIR)."
+fi
+
+# Eski sürümlerden kalan çakışan tarayıcı kurallarını ve Chromium XWayland .desktop bayraklarını
+# yükseltme sonrasında sıfırdan kurulum gerekmeden otomatik onar.
+if [[ -f "$HOME/.local/state/glass-blur/extra-classes" ]] || [[ -f "$STATE_DIR/chromium-xwayland" ]]; then
+    python3 - "$DATA_HOME/applications" "$STATE_DIR/chromium-xwayland" <<'PY' 2>/dev/null || true
+import os, re, sys
+from pathlib import Path
+
+apps_dir = Path(sys.argv[1])
+x11_marker = Path(sys.argv[2])
+if x11_marker.is_file() and apps_dir.is_dir():
+    for name in (
+        "microsoft-edge.desktop", "microsoft-edge-beta.desktop", "microsoft-edge-dev.desktop",
+        "com.microsoft.Edge.desktop", "com.microsoft.Edge.beta.desktop", "com.microsoft.Edge.dev.desktop",
+        "google-chrome.desktop", "google-chrome-beta.desktop", "google-chrome-unstable.desktop",
+        "chromium-browser.desktop", "chromium.desktop", "brave-browser.desktop", "vivaldi-stable.desktop",
+    ):
+        p = apps_dir / name
+        if not p.is_file():
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        changed = False
+        out = []
+        for ln in txt.splitlines():
+            if ln.startswith("Exec="):
+                orig = ln
+                ln = re.sub(r"\s+--gtk-version=\d+", "", ln)
+                ln = re.sub(r",?WaylandWindowDecorations,?", lambda m: "," if (m.group(0).startswith(",") and m.group(0).endswith(",")) else "", ln)
+                ln = re.sub(r"\s+--enable-features=UseOzonePlatform(?=\s|$)", "", ln)
+                ln = re.sub(r"\s+--enable-features=(?=\s|$)", "", ln)
+                if "--ozone-platform=" in ln:
+                    ln = re.sub(r"--ozone-platform=\S+", "--ozone-platform=x11", ln)
+                elif "--ozone-platform-hint=" in ln:
+                    ln = re.sub(r"--ozone-platform-hint=\S+", "--ozone-platform=x11", ln)
+                else:
+                    parts = ln[5:].strip().split(None, 1)
+                    if parts:
+                        ln = f"Exec={parts[0]} --ozone-platform=x11" + (f" {parts[1]}" if len(parts) > 1 else "")
+                if ln != orig:
+                    changed = True
+            out.append(ln)
+        if changed:
+            p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+    if $need_sync; then
+        for _blur in "$(dirname "${BASH_SOURCE[0]}")/glass-blur" "$HOME/.local/bin/glass-blur"; do
+            if [[ -x "$_blur" ]]; then "$_blur" kurallar-yenile >/dev/null 2>&1 || true; break; fi
+        done
+    fi
 fi
 
 # Hâlâ eski görünen açık Qt uygulamalarını bildir (süreç, tema dosyasından önce açıldıysa).

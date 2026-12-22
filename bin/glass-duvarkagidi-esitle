@@ -176,14 +176,16 @@ def apply_accent(dark_hex: str, light_hex: str, mode: str):
         sel_helper = HOME / ".local/bin/glass-secim-renk"
     if sel_helper.exists():
         subprocess.run(
-            [str(sel_helper), "--mod", "dark" if mode == "koyu" else "light"],
+            [str(sel_helper), "--mod", "dark" if mode == "koyu" else "light", "--accent", active],
             check=False,
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    sel_bg = "#5a321f" if mode == "koyu" else "#5e341e"
-    sel_fg = "#faf6f2" if mode == "koyu" else "#ffffff"
+    hx = active.lstrip("#")
+    ar, ag, ab = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)) if len(hx) == 6 else (212, 122, 74)
+    sel_bg = f"rgba({ar}, {ag}, {ab}, {0.28 if mode == 'koyu' else 0.24})"
+    sel_fg = "#f5f8fc" if mode == "koyu" else "#1d232b"
     gtk3_css = (
         f"@define-color theme_selected_bg_color {sel_bg};\n"
         f"@define-color theme_selected_fg_color {sel_fg};\n"

@@ -105,7 +105,7 @@ Comment[vi]=Truy cập Internet
 Comment[zh_CN]=访问互联网
 Comment[zh_HK]=連線到網際網路
 Comment[zh_TW]=連線到網際網路
-Exec=/usr/bin/microsoft-edge-beta --ozone-platform-hint=auto --enable-features=UseOzonePlatform,WaylandWindowDecorations --gtk-version=4 %U
+Exec=/usr/bin/microsoft-edge-beta --ozone-platform-hint=auto --enable-features=UseOzonePlatform,WaylandWindowDecorations %U
 StartupNotify=true
 StartupWMClass=microsoft-edge-beta
 Terminal=false
@@ -220,4 +220,4 @@ Name[uk]=Нове вікно InPrivate
 Name[vi]=Cửa Sổ InPrivate Mới
 Name[zh_CN]=新建 InPrivate 窗口
 Name[zh_TW]=新 InPrivate 視窗
-Exec=/usr/bin/microsoft-edge-beta --ozone-platform-hint=auto --enable-features=UseOzonePlatform,WaylandWindowDecorations --gtk-version=4 --inprivate
+Exec=/usr/bin/microsoft-edge-beta --ozone-platform-hint=auto --enable-features=UseOzonePlatform,WaylandWindowDecorations --inprivate

@@ -135,7 +135,35 @@ browser_glass_enabled() {
     (( act < 100 || inact < 100 ))
 }
 
+is_browser_class() {
+    local low="${1,,}"
+    case "$low" in
+        org.mozilla.firefox|org.mozilla.firefox-beta|firefox|firefox-beta|firefox-developer-edition|firefox-nightly|firefox-esr|\
+        microsoft-edge|microsoft-edge-beta|microsoft-edge-dev|microsoft-edge-stable|\
+        google-chrome|google-chrome-beta|google-chrome-stable|google-chrome-unstable|\
+        chromium|chromium-browser|brave-browser|brave-browser-beta|vivaldi-stable|vivaldi|opera)
+            return 0 ;;
+    esac
+    return 1
+}
+
+sanitize_extra_classes() {
+    [[ -f "$EXTRA_CLASSES_FILE" ]] || return 0
+    local tmp="${EXTRA_CLASSES_FILE}.clean.$$"
+    : > "$tmp"
+    local ln
+    while IFS= read -r ln; do
+        ln="${ln#"${ln%%[![:space:]]*}"}"
+        ln="${ln%"${ln##*[![:space:]]}"}"
+        [[ -z "$ln" ]] && continue
+        is_browser_class "$ln" && continue
+        printf '%s\n' "$ln" >> "$tmp"
+    done < "$EXTRA_CLASSES_FILE"
+    mv -f "$tmp" "$EXTRA_CLASSES_FILE"
+}
+
 build_window_classes() {
+    sanitize_extra_classes
     {
         printf '%s\n' "$BASE_WINDOW_CLASSES"
         if browser_glass_enabled; then
@@ -485,7 +513,8 @@ restore_stock_blur() {
 }
 
 apply_kwin_rules() {
-    echo "==> KWin pencere kuralları uygulanıyor (sistem uygulamaları + tarayıcılar + ek cam listesi)..."
+    sanitize_extra_classes
+    echo "==> KWin pencere kuralları uygulanıyor (sistem uygulamaları + tarayıcılar + Chromium popup koruması + ek cam listesi)..."
     python3 - <<'PY'
 import os, re, configparser, json
 
@@ -500,7 +529,13 @@ if not cfg.has_section("General"):
 
 order_key = "Order" if cfg.has_option("General", "Order") else "rules"
 old_order = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r]
-managed = ["glass-blur-apps", "glass-blur-browsers", "glass-blur-extra"]
+managed = [
+    "glass-blur-apps",
+    "glass-blur-browsers",
+    "glass-blur-chromium-popups",
+    "glass-blur-chromium",
+    "glass-blur-extra",
+]
 
 def put_rule(rid, values):
     if values is None:
@@ -540,44 +575,78 @@ put_rule("glass-blur-apps", {
     "wmclassmatch": "3",
 })
 
-browser_part = (r"org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
-                r"firefox-developer-edition|firefox-nightly|firefox-esr")
+# Firefox: menü/eklenti yüzeyleri ayrı Wayland yüzeyleridir, types=1 güvenlidir.
+ff_part = (r"org\.mozilla\.firefox|org\.mozilla\.firefox-beta|firefox|firefox-beta|"
+           r"firefox-developer-edition|firefox-nightly|firefox-esr")
+put_rule("glass-blur-browsers", {
+    "Description": "Glass Blur — Tarayıcılar (Firefox)",
+    "opacityactive": brw_act,
+    "opacityactiverule": "2",
+    "opacityinactive": brw_inact,
+    "opacityinactiverule": "2",
+    "types": "1",
+    "wmclass": "^(" + ff_part.replace("\\", "\\\\") + ")$",
+    "wmclassmatch": "3",
+})
+
 xwayland_marker = os.path.expanduser("~/.local/state/glass-theme/chromium-xwayland")
 chromium_x11 = os.path.exists(xwayland_marker)
+chromium_wl = [
+    "microsoft-edge", "microsoft-edge-beta", "microsoft-edge-dev", "microsoft-edge-stable",
+    "google-chrome", "google-chrome-beta", "google-chrome-stable", "google-chrome-unstable",
+    "chromium", "chromium-browser", "brave-browser", "brave-browser-beta",
+    "vivaldi-stable", "vivaldi", "opera",
+]
 chromium_classes = [
     "Microsoft-edge", "Microsoft-edge-beta", "Microsoft-edge-dev", "Microsoft-edge-stable",
     "Google-chrome", "Google-chrome-beta", "Google-chrome-stable", "Google-chrome-unstable",
     "Chromium", "Chromium-browser", "Brave-browser", "Brave-browser-beta",
     "Vivaldi-stable", "Vivaldi", "Opera",
 ]
-if chromium_x11:
-    browser_part += "|" + "|".join(re.escape(c) for c in chromium_classes)
-browser_desc = "Glass Blur — Tarayıcılar (Firefox"
-if chromium_x11:
-    browser_desc += " + XWayland Chromium"
-browser_desc += ")"
+brw_glass_on = (int(brw_act or 100) < 100) or (int(brw_inact or 100) < 100)
 
-put_rule("glass-blur-browsers", {
-    "Description": browser_desc,
-    "opacityactive": brw_act,
+# Chromium/Edge eklenti balonları, menü, açılır liste ve ipuçları her zaman %100 opak kalır.
+all_cr_part = "|".join(re.escape(c) for c in (chromium_wl + chromium_classes)).replace("\\", "\\\\")
+put_rule("glass-blur-chromium-popups", {
+    "Description": "Glass Blur — Chromium/Edge Menü & Eklenti Popup Koruması (%100 Opak)",
+    "opacityactive": "100",
     "opacityactiverule": "2",
-    "opacityinactive": brw_inact,
+    "opacityinactive": "100",
     "opacityinactiverule": "2",
-    "types": "1",
-    "wmclass": "^(" + browser_part.replace("\\", "\\\\") + ")$",
+    # Utility(8) + Menu(16) + Dialog(32) + DropdownMenu(512) + PopupMenu(1024) + Tooltip(2048) + ComboBox(4096)
+    "types": "7736",
+    "wmclass": "^(" + all_cr_part + ")$",
     "wmclassmatch": "3",
 })
 
-# Eski sürümden kalmış ayrı Chromium kuralı varsa temizle.
-if cfg.has_section("glass-blur-chromium"):
-    cfg.remove_section("glass-blur-chromium")
-old_order = [r for r in old_order if r != "glass-blur-chromium"]
+# XWayland Chromium ana pencereleri: yalnız başlığında tarayıcı adı geçen ana pencereler
+# cam olur; types=1 ile açılan eklenti balonları bu başlığa uymadığı için %100 opak kalır!
+if chromium_x11 and brw_glass_on:
+    cr_part = "|".join(re.escape(c) for c in chromium_classes).replace("\\", "\\\\")
+    put_rule("glass-blur-chromium", {
+        "Description": "Glass Blur — Chromium/Edge Ana Pencere (XWayland, Eklenti Popup Hariç)",
+        "opacityactive": brw_act,
+        "opacityactiverule": "2",
+        "opacityinactive": brw_inact,
+        "opacityinactiverule": "2",
+        "title": r".*(Edge|Chrome|Chromium|Brave|Vivaldi|Opera|DevTools).*",
+        "titlematch": "3",
+        "types": "1",
+        "wmclass": "^(" + cr_part + ")$",
+        "wmclassmatch": "3",
+    })
+else:
+    put_rule("glass-blur-chromium", None)
 
+browser_low = {c.lower() for c in (chromium_wl + chromium_classes + [
+    "org.mozilla.firefox", "org.mozilla.firefox-beta", "firefox", "firefox-beta",
+    "firefox-developer-edition", "firefox-nightly", "firefox-esr",
+])}
 extra_path = os.path.expanduser("~/.local/state/glass-blur/extra-classes")
 extra_classes = []
 if os.path.exists(extra_path):
     with open(extra_path, encoding="utf-8", errors="ignore") as f:
-        extra_classes = [ln.strip() for ln in f if ln.strip()]
+        extra_classes = [ln.strip() for ln in f if ln.strip() and ln.strip().lower() not in browser_low]
 if extra_classes:
     part = "|".join(re.escape(c) for c in extra_classes).replace("\\", "\\\\")
     put_rule("glass-blur-extra", {
@@ -621,13 +690,20 @@ cfg = configparser.RawConfigParser()
 cfg.optionxform = str
 cfg.read(p, encoding="utf-8")
 
-for rid in ["glass-blur-apps", "glass-blur-browsers", "glass-blur-chromium", "glass-blur-extra"]:
+managed_all = (
+    "glass-blur-apps",
+    "glass-blur-browsers",
+    "glass-blur-chromium-popups",
+    "glass-blur-chromium",
+    "glass-blur-extra",
+)
+for rid in managed_all:
     if cfg.has_section(rid):
         cfg.remove_section(rid)
 
 if cfg.has_section("General"):
     order_key = "Order" if cfg.has_option("General", "Order") else "rules"
-    rules = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r and r not in ("glass-blur-apps", "glass-blur-browsers", "glass-blur-chromium", "glass-blur-extra")]
+    rules = [r for r in cfg.get("General", order_key, fallback="").strip().split(",") if r and r not in managed_all]
     cfg.set("General", order_key, ",".join(rules))
     if order_key == "rules":
         cfg.set("General", "count", str(len(rules)))
@@ -1179,6 +1255,13 @@ cmd_sinif_ekle() {
         echo "Kullanım: glass-blur sinif-ekle <wmclass>" >&2
         exit 1
     fi
+    if is_browser_class "$cls"; then
+        echo "==> Not: '$cls' bir tarayıcı sınıfıdır; tarayıcılar kendi popup korumalı kuralıyla yönetilir (ek listeye eklenmedi)."
+        apply_kwin_config
+        apply_kwin_rules
+        reconfigure_kwin
+        return 0
+    fi
     mkdir -p "$STATE_DIR"
     touch "$EXTRA_CLASSES_FILE"
     if ! grep -Fxq "$cls" "$EXTRA_CLASSES_FILE"; then
@@ -1188,6 +1271,20 @@ cmd_sinif_ekle() {
     apply_kwin_rules
     reconfigure_kwin
     echo "==> Better Blur DX sınıf listesine eklendi: $cls (cam opaklığı dahil)"
+}
+
+cmd_kurallar_yenile() {
+    sanitize_extra_classes
+    if [[ "$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)" == "true" ]]; then
+        apply_kwin_config
+        apply_kwin_rules
+        reconfigure_kwin better_blur_dx
+        echo "==> Better Blur DX pencere kuralları ve tarayıcı popup koruması yenilendi."
+    else
+        apply_kwin_rules
+        reconfigure_kwin blur
+        echo "==> KWin pencere kuralları yenilendi."
+    fi
 }
 
 cmd_sinif_cikar() {
@@ -1213,6 +1310,7 @@ case "${1:-durum}" in
     derleme-hazirla|hazirla)  install_build_deps ;;
     sinif-ekle|add-class)     cmd_sinif_ekle "${2:-}" ;;
     sinif-cikar|remove-class) cmd_sinif_cikar "${2:-}" ;;
+    kurallar-yenile|sync-rules) cmd_kurallar_yenile ;;
     kaldir|remove)            cmd_kaldir ;;
     durum|status)             cmd_durum ;;
     esitleme-durumu)          cmd_esitleme_durumu ;;

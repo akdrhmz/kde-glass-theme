@@ -1,66 +1,91 @@
 #!/usr/bin/env python3
-"""Glass tema: seçili öğe paletini okunaklı tut.
+"""Glass tema: dinamik yarı saydam cam vurgu seçim paleti (Glass Tint Selection).
 
-KDE'nin AccentColor katmanı seçim zeminini parlak vurgu rengiyle, seçim metnini
-de zeminle aynı tona yakın bir renkle değiştirebiliyor (Dolphin Aygıtlar disk
-satırı, kapasite çubuğu, diğer seçili alanlar). Bu betik kdeglobals içindeki
-[Colors:Selection] grubunu koyu, sıcak bir vurgu tonu + açık ön planla sabitler.
+KDE'nin AccentColor katmanı seçim zeminini %100 doygun vurgu rengiyle doldurunca
+Dolphin Aygıtlar disk kapasite çubuğu seçim zeminiyle aynı renge düşüp görünmez
+olur. Bu betik aktif vurgu rengini (duvar kağıdı veya özel seçim) pencere yüzeyiyle
+yumuşakça harmanlayarak (%26-30 cam tonu) yüksek kontrastlı metin ve %100 doygun
+kapasite çubuğu ayrımı sağlar.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
-PALETTES = {
-    "light": {
-        "BackgroundNormal": "94,52,30",
-        "BackgroundAlternate": "78,42,24",
-        "DecorationFocus": "212,122,74",
-        "DecorationHover": "212,122,74",
-        "ForegroundActive": "255,255,255",
-        "ForegroundInactive": "200,188,180",
-        "ForegroundLink": "255,203,133",
-        "ForegroundNegative": "255,138,146",
-        "ForegroundNeutral": "255,196,135",
-        "ForegroundNormal": "255,255,255",
-        "ForegroundPositive": "153,224,171",
-        "ForegroundVisited": "205,168,255",
-    },
-    "dark": {
-        "BackgroundNormal": "90,50,31",
-        "BackgroundAlternate": "76,41,24",
-        "DecorationFocus": "229,150,106",
-        "DecorationHover": "229,150,106",
-        "ForegroundActive": "255,255,255",
-        "ForegroundInactive": "196,184,176",
-        "ForegroundLink": "255,203,133",
-        "ForegroundNegative": "255,138,146",
-        "ForegroundNeutral": "255,196,135",
-        "ForegroundNormal": "250,246,242",
-        "ForegroundPositive": "153,224,171",
-        "ForegroundVisited": "205,168,255",
-    },
-}
+HOME = Path.home()
+ACCENT_FILE = HOME / ".local/state/glass-theme/accent.json"
 
 
-def detect_mode() -> str:
+def _parse_rgb(raw: str) -> tuple[int, int, int] | None:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    if s.startswith("#"):
+        h = s[1:]
+        if len(h) == 6 and re.fullmatch(r"[0-9a-fA-F]{6}", h):
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        return None
+    parts = [p.strip() for p in s.split(",")]
+    if len(parts) == 3 and all(p.isdigit() for p in parts):
+        vals = tuple(max(0, min(255, int(p))) for p in parts)
+        return vals[0], vals[1], vals[2]
+    return None
+
+
+def _blend(fg: tuple[int, int, int], bg: tuple[int, int, int], alpha: float) -> tuple[int, int, int]:
+    return (
+        max(0, min(255, round(fg[0] * alpha + bg[0] * (1.0 - alpha)))),
+        max(0, min(255, round(fg[1] * alpha + bg[1] * (1.0 - alpha)))),
+        max(0, min(255, round(fg[2] * alpha + bg[2] * (1.0 - alpha)))),
+    )
+
+
+def _csv(rgb: tuple[int, int, int]) -> str:
+    return f"{rgb[0]},{rgb[1]},{rgb[2]}"
+
+
+def _kread(group: str, key: str) -> str:
     reader = shutil.which("kreadconfig6")
-    if not reader:
-        return "light"
-    for group, key in (("General", "ColorScheme"), ("KDE", "LookAndFeelPackage")):
+    if reader:
         try:
-            value = subprocess.check_output(
+            return subprocess.check_output(
                 [reader, "--file", "kdeglobals", "--group", group, "--key", key],
                 text=True,
                 stderr=subprocess.DEVNULL,
-            ).strip().lower()
+            ).strip()
         except Exception:
-            value = ""
+            pass
+    # Fallback: parse ~/.config/kdeglobals directly (works headless/offscreen)
+    cfg = HOME / ".config/kdeglobals"
+    if not cfg.is_file():
+        return ""
+    in_grp = False
+    for line in cfg.read_text(encoding="utf-8", errors="ignore").splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            in_grp = s[1:-1] == group
+            continue
+        if in_grp and "=" in line and not s.startswith("#"):
+            k, v = line.split("=", 1)
+            if k.strip() == key:
+                return v.strip()
+    return ""
+
+
+def detect_mode() -> str:
+    for group, key in (("General", "ColorScheme"), ("KDE", "LookAndFeelPackage")):
+        value = _kread(group, key).lower()
         if any(token in value for token in ("dark", "glassdark")):
             return "dark"
+        if any(token in value for token in ("light", "glasslight", "twilight")):
+            return "light"
     return "light"
 
 
@@ -71,9 +96,69 @@ def normalize_mode(mode: str) -> str:
     return "dark" if value in {"dark", "koyu", "1"} else "light"
 
 
+def detect_accent_rgb(mode: str, explicit: str = "") -> tuple[int, int, int]:
+    if explicit:
+        parsed = _parse_rgb(explicit)
+        if parsed:
+            return parsed
+    # 1) kdeglobals General/AccentColor (en güncel canlı KDE vurgu rengi)
+    live = _parse_rgb(_kread("General", "AccentColor"))
+    if live:
+        return live
+    # 2) Glass accent.json
+    if ACCENT_FILE.is_file():
+        try:
+            d = json.loads(ACCENT_FILE.read_text(encoding="utf-8"))
+            parsed = _parse_rgb(d.get("dark" if mode == "dark" else "light", ""))
+            if parsed:
+                return parsed
+        except Exception:
+            pass
+    return (229, 150, 106) if mode == "dark" else (212, 122, 74)
+
+
+def build_selection_palette(mode: str, accent: tuple[int, int, int]) -> dict[str, str]:
+    acc_csv = _csv(accent)
+    if mode == "dark":
+        bg = _blend(accent, (20, 24, 30), 0.30)
+        bg_alt = _blend(accent, (20, 24, 30), 0.24)
+        return {
+            "BackgroundNormal": _csv(bg),
+            "BackgroundAlternate": _csv(bg_alt),
+            "DecorationFocus": acc_csv,
+            "DecorationHover": acc_csv,
+            "ForegroundActive": "255,255,255",
+            "ForegroundInactive": "198,204,212",
+            "ForegroundLink": _csv(_blend(accent, (255, 255, 255), 0.55)),
+            "ForegroundNegative": "255,138,146",
+            "ForegroundNeutral": "255,196,135",
+            "ForegroundNormal": "245,248,252",
+            "ForegroundPositive": "153,224,171",
+            "ForegroundVisited": "205,168,255",
+        }
+    bg = _blend(accent, (248, 250, 252), 0.26)
+    bg_alt = _blend(accent, (248, 250, 252), 0.34)
+    fg_act = _blend(accent, (20, 24, 30), 0.72)
+    return {
+        "BackgroundNormal": _csv(bg),
+        "BackgroundAlternate": _csv(bg_alt),
+        "DecorationFocus": acc_csv,
+        "DecorationHover": acc_csv,
+        "ForegroundActive": _csv(fg_act),
+        "ForegroundInactive": "86,98,112",
+        "ForegroundLink": _csv(_blend(accent, (20, 24, 30), 0.65)),
+        "ForegroundNegative": "188,42,56",
+        "ForegroundNeutral": "186,88,0",
+        "ForegroundNormal": "29,35,43",
+        "ForegroundPositive": "22,128,68",
+        "ForegroundVisited": "124,62,152",
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mod", default="auto")
+    parser.add_argument("--accent", default="", help="Opsiyonel #rrggbb veya r,g,b vurgu rengi")
     args = parser.parse_args()
 
     kwrite = shutil.which("kwriteconfig6")
@@ -81,11 +166,17 @@ def main() -> int:
         print("kwriteconfig6 bulunamadı; seçim paleti yazılmadı.", file=sys.stderr)
         return 1
 
-    palette = PALETTES[normalize_mode(args.mod)]
+    mode = normalize_mode(args.mod)
+    accent = detect_accent_rgb(mode, args.accent)
+    palette = build_selection_palette(mode, accent)
+    env = os.environ.copy()
+    if not env.get("WAYLAND_DISPLAY") and not env.get("DISPLAY"):
+        env["QT_QPA_PLATFORM"] = "offscreen"
     for key, value in palette.items():
         subprocess.run(
             [kwrite, "--file", "kdeglobals", "--group", "Colors:Selection", "--key", key, value],
             check=True,
+            env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )

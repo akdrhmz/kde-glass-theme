@@ -6,6 +6,7 @@ Glass Dinamik Klasör Simgeleri Üreticisi (Fluent-glass-dark / Fluent-glass-lig
 - Hem KDE/Qt (KIconLoader) hem GTK/Flatpak uygulamalarıyla uyumludur.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -649,18 +650,45 @@ def _shade_hex(hex_color: str, factor: float) -> str:
     return f"#{max(0,min(255,r)):02x}{max(0,min(255,g)):02x}{max(0,min(255,b)):02x}"
 
 
-def ensure_kvantum_base():
-    """Stores pristine peach-accent Kvantum templates once so repeated recoloring never drifts."""
+def _kvantum_tree_hash(root: Path) -> str:
+    h = hashlib.sha256()
+    for name in ("Glass", "GlassLight", "GlassDark"):
+        for ext in (f"{name}.kvconfig", f"{name}.svg"):
+            p = root / name / ext
+            if p.is_file():
+                h.update(f"{name}/{ext}:".encode())
+                h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def ensure_kvantum_base(force: bool = False):
+    """Stores pristine peach-accent Kvantum templates and auto-refreshes whenever
+    the repository's themes/kvantum files change so SVG/tooltip/selection fixes are
+    never reverted by an outdated kvantum-base copy."""
     KV_BASE_DIR.mkdir(parents=True, exist_ok=True)
     repo_kv = None
+    cands = []
     rp_file = STATE_DIR / "repo-path"
     if rp_file.is_file():
-        cand = Path(rp_file.read_text(encoding="utf-8").strip()) / "themes/kvantum"
-        if cand.is_dir():
+        cands.append(Path(rp_file.read_text(encoding="utf-8").strip()) / "themes/kvantum")
+    cands.extend([
+        Path(__file__).resolve().parent.parent / "themes/kvantum",
+        HOME / "Projeler/kde-glass-theme/themes/kvantum",
+        HOME / "Projeler/KDE/kde-glass-theme/themes/kvantum",
+    ])
+    for cand in cands:
+        if (cand / "GlassLight/GlassLight.svg").is_file() and (cand / "GlassDark/GlassDark.svg").is_file():
             repo_kv = cand
+            break
+
+    sha_file = KV_BASE_DIR / ".source-sha"
+    repo_sha = _kvantum_tree_hash(repo_kv) if repo_kv else ""
+    cur_sha = sha_file.read_text(encoding="utf-8").strip() if sha_file.is_file() else ""
+    need_refresh = force or (bool(repo_sha) and repo_sha != cur_sha)
+
     for name in ("Glass", "GlassLight", "GlassDark"):
         dst = KV_BASE_DIR / name
-        if (dst / f"{name}.kvconfig").is_file() and (dst / f"{name}.svg").is_file():
+        if not need_refresh and (dst / f"{name}.kvconfig").is_file() and (dst / f"{name}.svg").is_file():
             continue
         src = None
         if repo_kv and (repo_kv / name).is_dir():
@@ -674,6 +702,8 @@ def ensure_kvantum_base():
             if dst.exists():
                 shutil.rmtree(dst)
             shutil.copytree(src, dst)
+    if repo_sha:
+        sha_file.write_text(repo_sha + "\n", encoding="utf-8")
 
 
 def recolor_kvantum(dark_hex: str, light_hex: str):
@@ -735,17 +765,36 @@ def _hex_to_rgb_csv(hx: str) -> str:
     return f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
 
 
-def _patch_kde_colors_file(path: Path, accent_hex: str):
-    """Updates accent/selection/focus/hover RGB values in a KDE colors file losslessly."""
+def _blend_hex_to_rgb_csv(hx: str, bg: tuple[int, int, int], alpha: float) -> str:
+    hx = hx.lstrip("#")
+    r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+    br = max(0, min(255, round(r * alpha + bg[0] * (1.0 - alpha))))
+    bg_c = max(0, min(255, round(g * alpha + bg[1] * (1.0 - alpha))))
+    bb = max(0, min(255, round(b * alpha + bg[2] * (1.0 - alpha))))
+    return f"{br},{bg_c},{bb}"
+
+
+def _patch_kde_colors_file(path: Path, accent_hex: str, is_dark: bool = False):
+    """Updates accent/selection/focus/hover RGB values in a KDE colors file losslessly.
+    Selection background uses soft Glass Tint blending so 100% accent capacity bars
+    and item labels stay crystal-clear on selected rows."""
     if not path.is_file():
         return
     rgb = _hex_to_rgb_csv(accent_hex)
-    rgb_alt = _hex_to_rgb_csv(_shade_hex(accent_hex, 0.84))
+    if is_dark:
+        sel_bg = _blend_hex_to_rgb_csv(accent_hex, (20, 24, 30), 0.30)
+        sel_alt = _blend_hex_to_rgb_csv(accent_hex, (20, 24, 30), 0.24)
+        sel_fg = "245,248,252"
+    else:
+        sel_bg = _blend_hex_to_rgb_csv(accent_hex, (248, 250, 252), 0.26)
+        sel_alt = _blend_hex_to_rgb_csv(accent_hex, (248, 250, 252), 0.34)
+        sel_fg = "29,35,43"
     updates_by_section = {
         "General": {"AccentColor": rgb},
         "Colors:Selection": {
-            "BackgroundNormal": rgb,
-            "BackgroundAlternate": rgb_alt,
+            "BackgroundNormal": sel_bg,
+            "BackgroundAlternate": sel_alt,
+            "ForegroundNormal": sel_fg,
             "DecorationFocus": rgb,
             "DecorationHover": rgb,
         },
@@ -791,13 +840,13 @@ def _patch_kde_colors_file(path: Path, accent_hex: str):
 def recolor_plasma_and_schemes(dark_hex: str, light_hex: str):
     """Syncs Plasma desktoptheme colors & color-schemes so Logout/Lock/Splash/Login follow live accent."""
     targets = (
-        (HOME / ".local/share/plasma/desktoptheme/glass-dark/colors", dark_hex),
-        (HOME / ".local/share/plasma/desktoptheme/glass-light/colors", light_hex),
-        (HOME / ".local/share/color-schemes/GlassDark.colors", dark_hex),
-        (HOME / ".local/share/color-schemes/GlassLight.colors", light_hex),
+        (HOME / ".local/share/plasma/desktoptheme/glass-dark/colors", dark_hex, True),
+        (HOME / ".local/share/plasma/desktoptheme/glass-light/colors", light_hex, False),
+        (HOME / ".local/share/color-schemes/GlassDark.colors", dark_hex, True),
+        (HOME / ".local/share/color-schemes/GlassLight.colors", light_hex, False),
     )
-    for path, hx in targets:
-        _patch_kde_colors_file(path, hx)
+    for path, hx, is_dark in targets:
+        _patch_kde_colors_file(path, hx, is_dark=is_dark)
     cache_dir = HOME / ".cache"
     if cache_dir.is_dir():
         for cf in cache_dir.glob("plasma_theme_glass-*"):

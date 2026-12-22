@@ -335,24 +335,24 @@
 <path id="itemview-pressed-bottomleft" d="m 48,1200 4,0 0,4 -4,0 z"/>
 </g>
 </g>
-<rect width="8" x="85" y="1187" height="4" style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-top"/>
-<rect width="8" x="85" y="1202.5" height="4" style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottom"/>
-<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled" d="m 85,1193 8,0 0,8 -8,0 z"/>
-<rect width="4" x="95" y="1193" height="8" style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-right"/>
-<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-topright" d="m 95,1187 4,0 0,4 -4,0 z"/>
-<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottomright" d="m 95,1202.5 4,0 0,4 -4,0 z"/>
-<rect width="4" x="79" y="1193" height="8" style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-left"/>
-<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-topleft" d="m 83,1187 0,4 -4,0 0,-4 z"/>
-<path style="fill:#5a321f;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottomleft" d="m 79,1202.5 4,0 0,4 -4,0 z"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-top" xlink:href="#itemview-toggled-top" transform="translate(-63.5,-0.20507813)"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-bottom" xlink:href="#itemview-toggled-bottom" transform="translate(-63.5,0.2947998)"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused" xlink:href="#itemview-toggled" transform="translate(-63.75,0)"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-right" xlink:href="#itemview-toggled-right" transform="translate(-63.500031,-0.20507813)"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-topright" xlink:href="#itemview-toggled-topright" transform="translate(-63.5,-0.2051)"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-bottomright" xlink:href="#itemview-toggled-bottomright" transform="translate(-63.5,0.2949)"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-left" xlink:href="#itemview-toggled-left" transform="translate(-63.500031,-0.20507813)"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-topleft" xlink:href="#itemview-toggled-topleft" transform="translate(-63.5,-0.2051)"/>
-<use width="450" x="0" y="0" height="1230" style="opacity:.2" id="itemview-focused-bottomleft" xlink:href="#itemview-toggled-bottomleft" transform="translate(-63.5,0.2949)"/>
+<rect width="8" x="85" y="1187" height="4" style="fill:#e5966a;fill-opacity:0.28;fill-rule:evenodd;stroke:none" id="itemview-toggled-top"/>
+<rect width="8" x="85" y="1202.5" height="4" style="fill:#e5966a;fill-opacity:0.28;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottom"/>
+<path style="fill:#e5966a;fill-opacity:0.28;fill-rule:evenodd;stroke:none" id="itemview-toggled" d="m 85,1193 8,0 0,8 -8,0 z"/>
+<rect width="4" x="95" y="1193" height="8" style="fill:#e5966a;fill-opacity:0.28;fill-rule:evenodd;stroke:none" id="itemview-toggled-right"/>
+<path style="fill:#e5966a;fill-opacity:0.28;fill-rule:evenodd;stroke:none" id="itemview-toggled-topright" d="m 95,1187 4,0 0,4 -4,0 z"/>
+<path style="fill:#e5966a;fill-opacity:0.28;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottomright" d="m 95,1202.5 4,0 0,4 -4,0 z"/>
+<rect width="4" x="79" y="1193" height="8" style="fill:#e5966a;fill-opacity:0.95;fill-rule:evenodd;stroke:none" id="itemview-toggled-left"/>
+<path style="fill:#e5966a;fill-opacity:0.95;fill-rule:evenodd;stroke:none" id="itemview-toggled-topleft" d="m 83,1187 0,4 -4,0 0,-4 z"/>
+<path style="fill:#e5966a;fill-opacity:0.95;fill-rule:evenodd;stroke:none" id="itemview-toggled-bottomleft" d="m 79,1202.5 4,0 0,4 -4,0 z"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.45" id="itemview-focused-top" xlink:href="#itemview-toggled-top" transform="translate(-63.5,-0.20507813)"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.45" id="itemview-focused-bottom" xlink:href="#itemview-toggled-bottom" transform="translate(-63.5,0.2947998)"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.45" id="itemview-focused" xlink:href="#itemview-toggled" transform="translate(-63.75,0)"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.45" id="itemview-focused-right" xlink:href="#itemview-toggled-right" transform="translate(-63.500031,-0.20507813)"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.45" id="itemview-focused-topright" xlink:href="#itemview-toggled-topright" transform="translate(-63.5,-0.2051)"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.45" id="itemview-focused-bottomright" xlink:href="#itemview-toggled-bottomright" transform="translate(-63.5,0.2949)"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.14" id="itemview-focused-left" xlink:href="#itemview-toggled-left" transform="translate(-63.500031,-0.20507813)"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.14" id="itemview-focused-topleft" xlink:href="#itemview-toggled-topleft" transform="translate(-63.5,-0.2051)"/>
+<use width="450" x="0" y="0" height="1230" style="opacity:.14" id="itemview-focused-bottomleft" xlink:href="#itemview-toggled-bottomleft" transform="translate(-63.5,0.2949)"/>
 <use width="100%" x="0" y="0" height="100%" xlink:href="#slider-normal-topright" id="slider-normal-bottomright" transform="matrix(1,0,0,-1,0,1475.5006)"/>
 <g style="fill-rule:evenodd">
 <circle cx="362.5" cy="743.5" style="fill:#474d5b;stroke:#262933" r="8.4999743" id="slidercursor-focused"/>

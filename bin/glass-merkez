@@ -19,6 +19,7 @@ from PyQt6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, 
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -323,11 +324,40 @@ def chromium_xwayland_enabled() -> bool:
 
 
 def browser_wmclass_regex() -> str:
-    parts = FIREFOX_WMCLASS_PART
-    if chromium_xwayland_enabled():
-        # Sınıf adları yalnızca harf ve tireden oluşur; ek kaçış gerekmez.
-        parts = f"{parts}|" + "|".join(CHROMIUM_X11_CLASSES)
-    return f"^({parts})$"
+    return f"^({FIREFOX_WMCLASS_PART})$"
+
+
+def chromium_x11_wmclass_regex() -> str:
+    return "^(" + "|".join(re.escape(c) for c in CHROMIUM_X11_CLASSES) + ")$"
+
+
+def chromium_all_wmclass_regex() -> str:
+    both = list(CHROMIUM_WINDOW_CLASSES) + list(CHROMIUM_X11_CLASSES)
+    return "^(" + "|".join(re.escape(c) for c in both) + ")$"
+
+
+def all_browser_classes_lower() -> set[str]:
+    return {
+        c.lower()
+        for c in (
+            list(BROWSER_WINDOW_CLASSES)
+            + list(CHROMIUM_WINDOW_CLASSES)
+            + list(CHROMIUM_X11_CLASSES)
+        )
+    }
+
+
+def sanitize_extra_classes_file() -> list[str]:
+    """Tarayıcı sınıflarını extra-classes dosyasından ayıklar (çift KWin kuralı oluşmasın)."""
+    if not EXTRA_CLASSES_FILE.is_file():
+        return []
+    bset = all_browser_classes_lower()
+    raw = [ln.strip() for ln in EXTRA_CLASSES_FILE.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+    clean = [c for c in raw if c.lower() not in bset]
+    if clean != raw:
+        EXTRA_CLASSES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        EXTRA_CLASSES_FILE.write_text("\n".join(clean) + ("\n" if clean else ""), encoding="utf-8")
+    return clean
 
 
 def _chromium_desktop_candidates() -> list[Path]:
@@ -349,17 +379,28 @@ def _chromium_desktop_candidates() -> list[Path]:
 
 
 def _with_x11_exec(line: str) -> str:
+    """Chromium/Edge başlatıcısını temiz XWayland (x11) bayraklarına çevirir;
+    GTK4 cam sızıntısı ve çelişen WaylandWindowDecorations bayraklarını temizler."""
     cmd = line[len("Exec="):]
     m = re.match(r"(\S+)\s*(.*)", cmd.strip())
     if not m:
         return line
     exe, rest = m.group(1), m.group(2)
+    rest = re.sub(r"(?:^|\s)--gtk-version=\d+", "", rest).strip()
+    rest = re.sub(
+        r",?WaylandWindowDecorations,?",
+        lambda m2: "," if (m2.group(0).startswith(",") and m2.group(0).endswith(",")) else "",
+        rest,
+    )
+    rest = re.sub(r"(?:^|\s)--enable-features=UseOzonePlatform(?=\s|$)", "", rest).strip()
+    rest = re.sub(r"(?:^|\s)--enable-features=(?=\s|$)", "", rest).strip()
     if "--ozone-platform=" in rest:
         rest = re.sub(r"--ozone-platform=\S+", "--ozone-platform=x11", rest)
     elif "--ozone-platform-hint=" in rest:
         rest = re.sub(r"--ozone-platform-hint=\S+", "--ozone-platform=x11", rest)
     else:
         rest = f"--ozone-platform=x11 {rest}".strip()
+    rest = re.sub(r"\s{2,}", " ", rest).strip()
     return f"Exec={exe} {rest}".rstrip()
 
 
@@ -379,7 +420,7 @@ def set_chromium_xwayland(enabled: bool) -> bool:
     """Chromium tarayıcılarını XWayland'de (cam görünüm) veya Wayland'de başlatır.
 
     XWayland'de Chromium'un menü/eklenti balonları ayrı pencere olduğu için
-    pencere saydamlığından etkilenmez; cam görünüm çalışırken popup'lar opak kalır.
+    KWin popup koruma kuralıyla tamamen opak tutulur; ana pencere cam kalır.
     """
     try:
         state = json.loads(CHROMIUM_XWAYLAND_STATE.read_text(encoding="utf-8"))
@@ -391,26 +432,30 @@ def set_chromium_xwayland(enabled: bool) -> bool:
     if enabled:
         for src in _chromium_desktop_candidates():
             dest = user_apps / src.name
-            if str(dest) in files_state and dest.is_file():
-                continue
+            already_tracked = str(dest) in files_state and dest.is_file()
             created = False
-            if src != dest:
-                if not dest.is_file():
-                    try:
-                        user_apps.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(src, dest)
-                        created = True
-                    except OSError:
-                        continue
+            if src != dest and not dest.is_file():
+                try:
+                    user_apps.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dest)
+                    created = True
+                except OSError:
+                    continue
             txt = dest.read_text(encoding="utf-8", errors="ignore")
             execs = [ln for ln in txt.splitlines() if ln.startswith("Exec=")]
             if not execs:
                 continue
-            files_state[str(dest)] = {"execs": execs, "created": created}
+            if not already_tracked:
+                files_state[str(dest)] = {"execs": execs, "created": created}
             out = []
+            changed = False
             for ln in txt.splitlines():
-                out.append(_with_x11_exec(ln) if ln.startswith("Exec=") else ln)
-            dest.write_text("\n".join(out) + ("\n" if txt.endswith("\n") else ""), encoding="utf-8")
+                new_ln = _with_x11_exec(ln) if ln.startswith("Exec=") else ln
+                if new_ln != ln:
+                    changed = True
+                out.append(new_ln)
+            if changed or not already_tracked:
+                dest.write_text("\n".join(out) + ("\n" if txt.endswith("\n") else ""), encoding="utf-8")
         state["files"] = files_state
         CHROMIUM_XWAYLAND_STATE.parent.mkdir(parents=True, exist_ok=True)
         CHROMIUM_XWAYLAND_STATE.write_text(json.dumps(state, indent=2), encoding="utf-8")
@@ -433,7 +478,7 @@ def set_chromium_xwayland(enabled: bool) -> bool:
         out = []
         for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines():
             if ln.startswith("Exec=") and idx < len(orig):
-                ln = orig[idx]
+                ln = re.sub(r"\s+--gtk-version=\d+", "", orig[idx])
                 idx += 1
             out.append(ln)
         p.write_text("\n".join(out) + "\n", encoding="utf-8")
@@ -441,6 +486,106 @@ def set_chromium_xwayland(enabled: bool) -> bool:
     CHROMIUM_XWAYLAND_MARKER.unlink(missing_ok=True)
     _refresh_desktop_database()
     return False
+
+
+def inspect_edge_health() -> dict:
+    """Edge/Chromium başlatıcı, KWin popup koruması, extra-classes çakışması ve tema kilidini denetler."""
+    issues = []
+    x11_on = chromium_xwayland_enabled()
+
+    # 1) extra-classes içinde tarayıcı çakışması var mı?
+    dup_browsers = []
+    if EXTRA_CLASSES_FILE.is_file():
+        bset = all_browser_classes_lower()
+        for ln in EXTRA_CLASSES_FILE.read_text(encoding="utf-8", errors="ignore").splitlines():
+            c = ln.strip()
+            if c and c.lower() in bset:
+                dup_browsers.append(c)
+    if dup_browsers:
+        issues.append(f"Ek cam listesinde çakışan tarayıcı: {', '.join(dup_browsers)}")
+
+    # 2) Edge .desktop bayrakları temiz mi?
+    launcher_state = "Bulunamadı"
+    dirty_flags = False
+    user_apps = HOME / ".local/share/applications"
+    for name in ("microsoft-edge-beta.desktop", "microsoft-edge.desktop", "com.microsoft.Edge.beta.desktop"):
+        p = user_apps / name
+        if p.is_file():
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            exec_line = next((ln for ln in txt.splitlines() if ln.startswith("Exec=")), "")
+            if "--ozone-platform=x11" in exec_line:
+                launcher_state = "XWayland (x11)"
+            else:
+                launcher_state = "Wayland (auto)"
+            if "--gtk-version=4" in exec_line or (x11_on and "WaylandWindowDecorations" in exec_line):
+                dirty_flags = True
+                issues.append("Edge başlatıcısında çelişen GTK4/Wayland bayrağı var")
+            if x11_on and "--ozone-platform=x11" not in exec_line:
+                dirty_flags = True
+                issues.append("XWayland açık ama Edge başlatıcısı Wayland'de kalmış")
+            break
+
+    # 3) KWin popup koruması kurulu mu?
+    popup_ok = kread("kwinrulesrc", "glass-blur-chromium-popups", "opacityactive", "") == "100"
+    if not popup_ok:
+        issues.append("KWin Chromium/Edge popup koruma kuralı eksik")
+
+    # 4) Edge tema rengi maviye sıfırlanma bayrağı (follows_system_colors)
+    follows_sys = None
+    for cand in (
+        HOME / ".config/microsoft-edge-beta/Default/Preferences",
+        HOME / ".config/microsoft-edge/Default/Preferences",
+    ):
+        if cand.is_file():
+            try:
+                d = json.loads(cand.read_text(encoding="utf-8", errors="ignore"))
+                follows_sys = bool((d.get("browser") or {}).get("theme", {}).get("follows_system_colors", False))
+            except Exception:
+                follows_sys = None
+            break
+
+    return {
+        "x11_on": x11_on,
+        "launcher": launcher_state,
+        "dirty_flags": dirty_flags,
+        "dup_browsers": dup_browsers,
+        "popup_ok": popup_ok,
+        "follows_sys": follows_sys,
+        "issues": issues,
+        "ok": len(issues) == 0,
+    }
+
+
+def fix_edge_theme_color_lock() -> tuple[bool, str]:
+    """Edge Preferences dosyasında follows_system_colors=false yaparak tema renginin
+    kapanıp açılınca varsayılan maviye dönmesini önler."""
+    try:
+        r = subprocess.run(["pgrep", "-f", "microsoft-edge"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode == 0:
+            return False, "Önce Microsoft Edge'i tamamen kapat, sonra bu düğmeye tekrar tıkla (açıkken yapılan değişiklik çıkışta ezilir)."
+    except Exception:
+        pass
+    patched = []
+    for cand in (
+        HOME / ".config/microsoft-edge-beta/Default/Preferences",
+        HOME / ".config/microsoft-edge/Default/Preferences",
+    ):
+        if not cand.is_file():
+            continue
+        try:
+            d = json.loads(cand.read_text(encoding="utf-8", errors="ignore"))
+            brw = d.setdefault("browser", {})
+            thm = brw.setdefault("theme", {})
+            thm["follows_system_colors"] = False
+            tmp = cand.with_suffix(".tmp")
+            tmp.write_text(json.dumps(d, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, cand)
+            patched.append(cand.parent.parent.name)
+        except Exception as e:
+            return False, f"Preferences güncellenemedi: {e}"
+    if not patched:
+        return False, "Microsoft Edge profili (~/.config/microsoft-edge*) bulunamadı."
+    return True, f"Düzeltildi ({', '.join(patched)}): follows_system_colors kapatıldı. Edge'i açıp istediğin rengi seçebilirsin (diğer cihazdan mavi geliyorsa Ayarlar eşitlemesini de kontrol et)."
 
 ACCENT_PRESETS = [
     ("Şeftali", "#e5966a", "#d47a4a"),
@@ -583,10 +728,13 @@ def detect_active_blur_preset(mode: str) -> str | None:
         )
     except ValueError:
         return None
-    if not read_gtk_blur_prefs()[1]:
-        return None
+    gtk4_on = read_gtk_blur_prefs()[1]
     for pid, vals in glass_preset_values(mode).items():
-        if cur == vals:
+        if cur != vals:
+            continue
+        if pid == "opak" and not gtk4_on:
+            return pid
+        if pid != "opak" and gtk4_on:
             return pid
     return None
 
@@ -623,13 +771,15 @@ def write_accent_everywhere(dark_hex: str, light_hex: str, mode: str):
         sel_helper = HOME / ".local/bin/glass-secim-renk"
     if sel_helper.exists():
         subprocess.run(
-            [str(sel_helper), "--mod", "dark" if mode == "koyu" else "light"],
+            [str(sel_helper), "--mod", "dark" if mode == "koyu" else "light", "--accent", active_hex],
             check=False,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    sel_bg = "#5a321f" if mode == "koyu" else "#5e341e"
-    sel_fg = "#faf6f2" if mode == "koyu" else "#ffffff"
+    hx = active_hex.lstrip("#")
+    ar, ag, ab = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)) if len(hx) == 6 else (212, 122, 74)
+    sel_bg = f"rgba({ar}, {ag}, {ab}, {0.28 if mode == 'koyu' else 0.24})"
+    sel_fg = "#f5f8fc" if mode == "koyu" else "#1d232b"
     # Write GTK3 & GTK4 accent override CSS (relative import works inside Flatpak too)
     gtk3_css = (
         f"@define-color theme_selected_bg_color {sel_bg};\n"
@@ -903,6 +1053,68 @@ def sync_firefox_userchrome(translucent: bool) -> bool:
     return changed
 
 
+class SelectionPreviewWidget(QWidget):
+    """Dolphin sol panel (seçili disk + %100 doygun HDD kapasite çubuğu) canlı önizlemesi."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._accent = "#d47a4a"
+        self._dark = False
+        self.setFixedHeight(64)
+
+    def set_colors(self, accent_hex: str, dark: bool):
+        self._accent = accent_hex
+        self._dark = dark
+        self.update()
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+
+        bg = QColor(20, 24, 30, 215) if self._dark else QColor(248, 250, 252, 235)
+        border = QColor(255, 255, 255, 28) if self._dark else QColor(29, 35, 43, 30)
+        fg = QColor("#eef2f6") if self._dark else QColor("#1d232b")
+        muted = QColor("#9aa6b5") if self._dark else QColor("#566270")
+        track = QColor(255, 255, 255, 36) if self._dark else QColor(29, 35, 43, 36)
+        acc = QColor(self._accent)
+        sel_tint = QColor(acc.red(), acc.green(), acc.blue(), 72 if self._dark else 62)
+
+        # Frame
+        p.setPen(border)
+        p.setBrush(bg)
+        p.drawRoundedRect(1, 1, w - 2, h - 2, 6, 6)
+
+        # Row 1: unselected item ("Belgeler")
+        font = p.font()
+        font.setPointSizeF(8.5)
+        p.setFont(font)
+        p.setPen(muted)
+        p.drawText(14, 19, "Belgeler (normal öğe)")
+
+        # Row 2: selected drive ("Windows" + Glass Tint + left accent bar + 100% accent HDD bar)
+        rx, ry, rw, rh = 6, 26, w - 12, 32
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(sel_tint)
+        p.drawRoundedRect(rx, ry, rw, rh, 5, 5)
+        # 4px solid accent left bar
+        p.setBrush(acc)
+        p.drawRoundedRect(rx, ry, 4, rh, 2, 2)
+
+        font.setBold(True)
+        p.setFont(font)
+        p.setPen(fg)
+        p.drawText(rx + 12, ry + 15, "Windows (seçili disk · cam vurgu)")
+
+        # HDD capacity bar (track + 76% solid accent fill)
+        bx, by, bw, bh = rx + 12, ry + 22, rw - 24, 5
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(track)
+        p.drawRoundedRect(bx, by, bw, bh, 2, 2)
+        p.setBrush(acc)
+        p.drawRoundedRect(bx, by, int(bw * 0.76), bh, 2, 2)
+
+
 class ThemePreviewCard(QFrame):
     """Clickable theme mode card with miniature painted Glass desktop preview."""
 
@@ -1093,6 +1305,24 @@ class GlassCenterWindow(QMainWindow):
         self.refresh_btn.clicked.connect(self._refresh_all)
         header.addWidget(self.refresh_btn)
         root.addLayout(header)
+
+        # Live summary status pill strip
+        pill_row = QHBoxLayout()
+        pill_row.setSpacing(8)
+        self.pill_mode = QLabel("Mod: —")
+        self.pill_mode.setObjectName("StatusPill")
+        self.pill_accent = QLabel("● Vurgu: —")
+        self.pill_accent.setObjectName("StatusPill")
+        self.pill_profile = QLabel("Profil: —")
+        self.pill_profile.setObjectName("StatusPill")
+        self.pill_blur = QLabel("Blur: —")
+        self.pill_blur.setObjectName("StatusPill")
+        self.pill_edge = QLabel("Edge: —")
+        self.pill_edge.setObjectName("StatusPill")
+        for pl in (self.pill_mode, self.pill_accent, self.pill_profile, self.pill_blur, self.pill_edge):
+            pill_row.addWidget(pl)
+        pill_row.addStretch()
+        root.addLayout(pill_row)
 
         # Global update / KWin mismatch alert banner (hidden until needed)
         self.alert_banner = QFrame()
@@ -1308,8 +1538,15 @@ class GlassCenterWindow(QMainWindow):
             )
             sw.clicked.connect(lambda _c, d=dk, l=lt, n=name: self.apply_custom_accent(d, l, n))
             sw_row.addWidget(sw)
+        custom_col_btn = QPushButton("Özel…")
+        custom_col_btn.setToolTip("Renk seçiciden istediğin özel vurgu rengini seç")
+        custom_col_btn.clicked.connect(self.choose_custom_accent_color)
+        sw_row.addWidget(custom_col_btn)
         sw_row.addStretch()
         al.addLayout(sw_row)
+
+        self.sel_preview = SelectionPreviewWidget()
+        al.addWidget(self.sel_preview)
 
         wall_acc_btn = QPushButton("Duvar Kağıdından Renk Çek")
         wall_acc_btn.setIcon(QIcon.fromTheme("color-picker"))
@@ -1726,6 +1963,47 @@ class GlassCenterWindow(QMainWindow):
         tl.addLayout(save_row)
 
         lay.addWidget(tune_card)
+
+        # Edge / Chromium glass & popup protection diagnostics card
+        edge_card = QFrame()
+        edge_card.setObjectName("GlassCard")
+        el = QVBoxLayout(edge_card)
+        el.setContentsMargins(16, 14, 16, 14)
+        el.setSpacing(9)
+
+        e_head = QHBoxLayout()
+        et = QLabel("Edge / Chromium Cam & Popup Koruması")
+        et.setObjectName("SectionTitle")
+        self.edge_health_badge = QLabel("Denetleniyor…")
+        self.edge_health_badge.setObjectName("ActiveBadge")
+        e_head.addWidget(et)
+        e_head.addStretch()
+        e_head.addWidget(self.edge_health_badge)
+        el.addLayout(e_head)
+
+        self.edge_diag_lbl = QLabel("Edge başlatıcısı ve KWin popup kuralları denetleniyor…")
+        self.edge_diag_lbl.setWordWrap(True)
+        self.edge_diag_lbl.setObjectName("MutedText")
+        el.addWidget(self.edge_diag_lbl)
+
+        e_btns = QHBoxLayout()
+        e_btns.setSpacing(8)
+        btn_edge_fix = QPushButton("Edge Kurallarını && Başlatıcıyı Onar")
+        btn_edge_fix.setObjectName("PrimaryButton")
+        btn_edge_fix.setIcon(QIcon.fromTheme("tools-wizard"))
+        btn_edge_fix.clicked.connect(self.repair_edge_glass)
+
+        btn_edge_theme = QPushButton("Mavi Tema Sıfırlanmasını Düzelt")
+        btn_edge_theme.setIcon(QIcon.fromTheme("preferences-desktop-color"))
+        btn_edge_theme.setToolTip("Edge Preferences içindeki follows_system_colors bayrağını kapatır")
+        btn_edge_theme.clicked.connect(self.repair_edge_theme_reset)
+
+        e_btns.addWidget(btn_edge_fix)
+        e_btns.addWidget(btn_edge_theme)
+        e_btns.addStretch()
+        el.addLayout(e_btns)
+        lay.addWidget(edge_card)
+
         lay.addStretch()
         return self._wrap_scroll(page)
 
@@ -2277,25 +2555,39 @@ class GlassCenterWindow(QMainWindow):
             cb_border = "rgba(29, 35, 43, 0.30)"
 
         ac = QColor(accent)
-        alert_bg = f"rgba({ac.red()}, {ac.green()}, {ac.blue()}, 0.18)"
+        alert_bg = f"rgba({ac.red()}, {ac.green()}, {ac.blue()}, 0.16)"
+        nav_active_bg = f"rgba({ac.red()}, {ac.green()}, {ac.blue()}, {0.26 if is_dark else 0.20})"
         check_svg = self._ensure_check_icon(accent_fg)
+
+        if hasattr(self, "sel_preview"):
+            self.sel_preview.set_colors(accent, is_dark)
 
         self.setStyleSheet(
             f"""
-            QLabel#AppTitle {{ font-size: 15pt; font-weight: 600; color: {fg}; }}
+            QLabel#AppTitle {{ font-size: 15pt; font-weight: 700; color: {fg}; }}
             QLabel#SectionTitle {{ font-size: 11pt; font-weight: 600; color: {fg}; }}
             QLabel#CardTitle {{ font-size: 10pt; font-weight: 600; color: {fg}; }}
             QLabel#GroupSubTitle {{ font-size: 9.5pt; font-weight: 700; color: {accent}; padding-top: 2px; }}
             QLabel#MutedText {{ font-size: 9.5pt; color: {muted}; }}
+            QLabel#StatusPill {{
+                background: {card_bg};
+                border: 1px solid {border};
+                border-radius: 10px;
+                padding: 2px 10px;
+                font-size: 8.8pt;
+                font-weight: 600;
+                color: {fg};
+            }}
             QFrame#SubDivider {{ color: {border}; max-height: 1px; background: {border}; border: none; }}
             QPushButton {{
                 min-height: 26px;
                 padding: 4px 10px;
+                border-radius: 6px;
             }}
             QPushButton#PresetButton {{
                 background: {input_bg};
                 border: 1px solid {border};
-                border-radius: 4px;
+                border-radius: 6px;
                 padding: 3px 9px;
                 min-height: 22px;
                 font-size: 9.5pt;
@@ -2320,7 +2612,7 @@ class GlassCenterWindow(QMainWindow):
             QLabel#PresetActiveBadge {{
                 background: transparent;
                 border: 1px solid {border};
-                border-radius: 4px;
+                border-radius: 6px;
                 padding: 1px 7px;
                 font-size: 9pt;
                 font-weight: 600;
@@ -2329,7 +2621,7 @@ class GlassCenterWindow(QMainWindow):
             QPushButton#MiniReset {{
                 background: transparent;
                 border: 1px solid {border};
-                border-radius: 4px;
+                border-radius: 5px;
                 padding: 0;
                 font-size: 10pt;
                 color: {fg};
@@ -2344,23 +2636,23 @@ class GlassCenterWindow(QMainWindow):
             }}
             QLabel#ActiveBadge {{
                 background: {accent}; color: {accent_fg};
-                border-radius: 4px; padding: 1px 7px;
+                border-radius: 6px; padding: 2px 8px;
                 font-size: 9pt; font-weight: 600;
             }}
             QFrame#NavPane {{
                 background: {nav_bg};
                 border: 1px solid {border};
-                border-radius: 6px;
+                border-radius: 8px;
             }}
             QFrame#GlassCard {{
                 background: {card_bg};
                 border: 1px solid {border};
-                border-radius: 6px;
+                border-radius: 8px;
             }}
             QFrame#AlertBanner {{
                 background: {alert_bg};
                 border: 1px solid {accent};
-                border-radius: 6px;
+                border-radius: 8px;
             }}
             QLabel#AlertText {{
                 font-size: 10pt;
@@ -2370,7 +2662,7 @@ class GlassCenterWindow(QMainWindow):
             QFrame#ThemeCard {{
                 background: {card_bg};
                 border: 1px solid {border};
-                border-radius: 6px;
+                border-radius: 8px;
             }}
             QFrame#ThemeCard[selected="true"] {{
                 border: 2px solid {accent};
@@ -2378,7 +2670,7 @@ class GlassCenterWindow(QMainWindow):
             QLabel#WallThumb {{
                 background: {input_bg};
                 border: 1px solid {border};
-                border-radius: 4px;
+                border-radius: 6px;
                 color: {muted};
             }}
             QPushButton {{
@@ -2386,8 +2678,8 @@ class GlassCenterWindow(QMainWindow):
             }}
             QPushButton#NavButton {{
                 text-align: left;
-                padding: 7px 10px;
-                border-radius: 4px;
+                padding: 8px 10px;
+                border-radius: 6px;
                 border: 1px solid transparent;
                 background: transparent;
                 color: {fg};
@@ -2397,16 +2689,18 @@ class GlassCenterWindow(QMainWindow):
                 background: {card_bg};
             }}
             QPushButton#NavButton:checked {{
-                background: {accent};
-                color: {accent_fg};
-                font-weight: 600;
+                background: {nav_active_bg};
+                border: 1px solid {border};
+                border-left: 3px solid {accent};
+                color: {fg};
+                font-weight: 700;
             }}
             QPushButton#PrimaryButton {{
                 background: {accent};
                 color: {accent_fg};
                 border: 1px solid {accent};
-                border-radius: 4px;
-                padding: 6px 12px;
+                border-radius: 6px;
+                padding: 6px 14px;
                 min-height: 26px;
                 font-weight: 600;
             }}
@@ -2675,6 +2969,77 @@ class GlassCenterWindow(QMainWindow):
         self._set_checkbox_silent(self.confirm_logout_cb, cl_val != "false")
         self._set_checkbox_silent(self.tray_auto_cb, TRAY_AUTOSTART_FILE.is_file())
         self._sync_preset_and_tray(mode)
+        self._refresh_header_and_edge(mode, bbdx)
+
+    def _refresh_header_and_edge(self, mode: str, bbdx: bool):
+        mode_labels = {"koyu": "Glass Koyu", "acik": "Glass Açık", "alacakaranlik": "Alacakaranlık"}
+        dk, lt = read_accent_pair()
+        act_acc = dk if mode == "koyu" else lt
+        if hasattr(self, "sel_preview"):
+            self.sel_preview.set_colors(act_acc, mode == "koyu")
+        if hasattr(self, "pill_mode"):
+            self.pill_mode.setText(f"Mod: {mode_labels.get(mode, mode)}")
+            self.pill_accent.setText(f"● Vurgu: {act_acc}")
+            self.pill_accent.setStyleSheet(
+                f"QLabel#StatusPill {{ color: {act_acc}; }}"
+            )
+            preset = detect_active_blur_preset(mode)
+            plabels = {
+                "hafif": "Hafif Cam", "dengeli": "Dengeli", "yogun": "Yoğun Cam",
+                "opak": "Opak", "pil": "Pil Dostu", "odak": "Odak/Ofis", "gece": "Gece",
+            }
+            self.pill_profile.setText(f"Profil: {plabels.get(preset, 'Özel')}")
+            self.pill_blur.setText("Blur: Better Blur DX ✓" if bbdx else "Blur: Standart")
+
+        eh = inspect_edge_health()
+        if hasattr(self, "pill_edge"):
+            if eh["ok"]:
+                self.pill_edge.setText(f"Edge: {eh['launcher']} ✓")
+            else:
+                self.pill_edge.setText("Edge: ⚠ Onarım Önerilir")
+        if hasattr(self, "edge_health_badge"):
+            self.edge_health_badge.setText("Sorunsuz ✓" if eh["ok"] else f"{len(eh['issues'])} Sorun Bulundu")
+            theme_lock = (
+                "Açık (maviye sıfırlanabilir)" if eh["follows_sys"] is True
+                else ("Kilitli / Güvenli" if eh["follows_sys"] is False else "Profil bulunamadı")
+            )
+            lines = [
+                f"• Başlatıcı: {eh['launcher']}   |   Popup koruması: {'Aktif (%100 opak)' if eh['popup_ok'] else 'Eksik'}   |   Sistem tema takibi: {theme_lock}",
+            ]
+            if eh["issues"]:
+                lines.append("• Tespit edilenler: " + " · ".join(eh["issues"]))
+            else:
+                lines.append("• Edge/Chromium eklenti balonları ve menüleri KWin kurallarıyla %100 opak korunuyor.")
+            self.edge_diag_lbl.setText("\n".join(lines))
+
+    def choose_custom_accent_color(self):
+        dk, lt = read_accent_pair()
+        cur = dk if detect_active_mode() == "koyu" else lt
+        col = QColorDialog.getColor(QColor(cur), self, "Özel Vurgu Rengi Seç")
+        if not col.isValid():
+            return
+        h, s, _l, _a = col.getHslF()
+        h = max(0.0, h)
+        s_clamped = max(0.30, min(0.75, s))
+        dk_c = QColor.fromHslF(h, s_clamped, 0.65)
+        lt_c = QColor.fromHslF(h, s_clamped, 0.48)
+        self.apply_custom_accent(dk_c.name(), lt_c.name(), f"Özel ({col.name()})")
+
+    def repair_edge_glass(self):
+        sanitize_extra_classes_file()
+        if chromium_xwayland_enabled():
+            set_chromium_xwayland(True)
+        self.apply_blur_tuning()
+        self.status_lbl.setText("Edge başlatıcı bayrakları, extra-classes çakışması ve KWin popup koruması onarıldı. Edge'i yeniden başlat.")
+
+    def repair_edge_theme_reset(self):
+        ok, msg = fix_edge_theme_color_lock()
+        if ok:
+            self.status_lbl.setText(msg)
+            QMessageBox.information(self, "Edge Tema Rengi Düzeltildi", msg)
+        else:
+            QMessageBox.warning(self, "Edge Tema Onarımı", msg)
+        self.refresh_state()
 
     def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
         cb.blockSignals(True)
@@ -3541,22 +3906,45 @@ class GlassCenterWindow(QMainWindow):
         kwrite("kwinrulesrc", "glass-blur-browsers", "types", 1)
         kwrite("kwinrulesrc", "glass-blur-browsers", "wmclass", browser_wmclass_regex())
         kwrite("kwinrulesrc", "glass-blur-browsers", "wmclassmatch", 3)
-        kwrite(
-            "kwinrulesrc",
-            "glass-blur-browsers",
-            "Description",
-            "Glass Blur — Tarayıcılar (Firefox"
-            + (" + XWayland Chromium" if chromium_xwayland_enabled() else "")
-            + ")",
+        kwrite("kwinrulesrc", "glass-blur-browsers", "Description", "Glass Blur — Tarayıcılar (Firefox)")
+
+        browser_glass_on = (brw_act < 100) or (brw_inact < 100)
+        # Chromium/Edge eklenti balonları, menü, açılır liste ve ipuçları her zaman %100 opak kalır.
+        self._update_rule_section(
+            "glass-blur-chromium-popups",
+            {
+                "Description": "Glass Blur — Chromium/Edge Menü & Eklenti Popup Koruması (%100 Opak)",
+                "opacityactive": "100",
+                "opacityactiverule": "2",
+                "opacityinactive": "100",
+                "opacityinactiverule": "2",
+                "types": "7736",
+                "wmclass": chromium_all_wmclass_regex(),
+                "wmclassmatch": "3",
+            },
         )
-        self._update_rule_section("glass-blur-chromium", None)
-        extra_classes = []
-        if EXTRA_CLASSES_FILE.is_file():
-            extra_classes = [
-                ln.strip()
-                for ln in EXTRA_CLASSES_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
-                if ln.strip()
-            ]
+        # XWayland Chromium ana pencereleri: yalnız başlığında tarayıcı adı geçen ana pencereler cam olur;
+        # eklenti balonları types=1 olsa bile bu başlığa uymadığı için %100 opak kalır.
+        if chromium_xwayland_enabled() and browser_glass_on:
+            self._update_rule_section(
+                "glass-blur-chromium",
+                {
+                    "Description": "Glass Blur — Chromium/Edge Ana Pencere (XWayland, Eklenti Popup Hariç)",
+                    "opacityactive": str(brw_act),
+                    "opacityactiverule": "2",
+                    "opacityinactive": str(brw_inact),
+                    "opacityinactiverule": "2",
+                    "title": r".*(Edge|Chrome|Chromium|Brave|Vivaldi|Opera|DevTools).*",
+                    "titlematch": "3",
+                    "types": "1",
+                    "wmclass": chromium_x11_wmclass_regex(),
+                    "wmclassmatch": "3",
+                },
+            )
+        else:
+            self._update_rule_section("glass-blur-chromium", None)
+
+        extra_classes = sanitize_extra_classes_file()
         if extra_classes:
             part = "|".join(re.escape(c) for c in extra_classes).replace("\\", "\\\\")
             self._update_rule_section(
@@ -3577,7 +3965,6 @@ class GlassCenterWindow(QMainWindow):
         write_kvantum_opacity(mode, kv_opa)
         set_gtk_blur_state(self.gtk3_blur_cb.isChecked(), self.gtk4_blur_cb.isChecked())
         bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
-        browser_glass_on = (brw_act < 100) or (brw_inact < 100)
         if bbdx:
             # Ensure stock KWin blur is never loaded alongside Better Blur DX.
             # If stock blur was loaded, unloading it strips KWin's Wayland blur capability,
