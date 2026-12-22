@@ -161,9 +161,25 @@ def apply_accent(dark_hex: str, light_hex: str, mode: str):
     ACCENT_FILE.write_text(json.dumps({"dark": dark_hex, "light": light_hex}, indent=2), encoding="utf-8")
     active = dark_hex if mode == "koyu" else light_hex
     fg = "#14181e" if mode == "koyu" else "#ffffff"
+    hx = active.lstrip("#")
+    ar, ag, ab = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)) if len(hx) == 6 else (212, 122, 74)
     env = os.environ.copy()
     if not env.get("WAYLAND_DISPLAY") and not env.get("DISPLAY"):
         env["QT_QPA_PLATFORM"] = "offscreen"
+    subprocess.run(
+        ["kwriteconfig6", "--file", "kdeglobals", "--group", "General", "--key", "accentColorFromWallpaper", "false"],
+        check=False,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["kwriteconfig6", "--file", "kdeglobals", "--group", "General", "--key", "AccentColor", f"{ar},{ag},{ab}"],
+        check=False,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     subprocess.run(
         ["plasma-apply-colorscheme", "--accent-color", active],
         check=False,
@@ -182,8 +198,6 @@ def apply_accent(dark_hex: str, light_hex: str, mode: str):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    hx = active.lstrip("#")
-    ar, ag, ab = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)) if len(hx) == 6 else (212, 122, 74)
     sel_bg = f"rgba({ar}, {ag}, {ab}, {0.28 if mode == 'koyu' else 0.24})"
     sel_fg = "#f5f8fc" if mode == "koyu" else "#1d232b"
     gtk3_css = (
@@ -218,6 +232,16 @@ def apply_accent(dark_hex: str, light_hex: str, mode: str):
     )
     variant = "glass-dark" if mode == "koyu" else "glass-light"
     blur_on = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
+    blur_prefs = {"gtk3_blur": False, "gtk4_blur": True}
+    prefs_path = STATE_DIR / "blur-prefs.json"
+    if prefs_path.is_file():
+        try:
+            loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                blur_prefs["gtk3_blur"] = bool(loaded.get("gtk3_blur", False))
+                blur_prefs["gtk4_blur"] = bool(loaded.get("gtk4_blur", True))
+        except Exception:
+            pass
     for folder, body in (("gtk-3.0", gtk3_css), ("gtk-4.0", gtk4_css)):
         gtkdir = HOME / ".config" / folder
         if not gtkdir.is_dir():
@@ -231,8 +255,10 @@ def apply_accent(dark_hex: str, light_hex: str, mode: str):
         lines = [l for l in content.splitlines() if l.strip()]
         if not any("colors.css" in l for l in lines):
             lines.insert(0, "@import 'colors.css';")
+        toolkit_key = "gtk4_blur" if folder == "gtk-4.0" else "gtk3_blur"
+        want_blur = blur_on and blur_prefs.get(toolkit_key, False)
         block = ["/* GLASS-THEME-START */", f"@import '{variant}.css';"]
-        if blur_on and (gtkdir / f"{variant}-blur.css").is_file():
+        if want_blur and (gtkdir / f"{variant}-blur.css").is_file():
             block.append(f"@import '{variant}-blur.css';")
         block.append("@import 'glass-accent.css';")
         block.append("/* GLASS-THEME-END */")

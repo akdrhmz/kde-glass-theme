@@ -1006,8 +1006,11 @@ fi
 # ---------------------------------------------------------------------------
 
 say "5/8 KWin (Blur, Alt+Tab, Şarkı Sözleri Üstte Tut), KRunner ve Kilit Ekranı ayarlanıyor..."
-kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 15
-kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 3
+CUR_BLUR_STR="$(kreadconfig6 --file kwinrc --group Effect-blur --key BlurStrength 2>/dev/null || true)"
+CUR_NOISE_STR="$(kreadconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 2>/dev/null || true)"
+kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength "${CUR_BLUR_STR:-15}"
+kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength "${CUR_NOISE_STR:-3}"
+kwriteconfig6 --file kdeglobals --group General --key accentColorFromWallpaper false
 if [[ "$(kreadconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled 2>/dev/null || echo false)" == "true" ]]; then
     kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled false
 else

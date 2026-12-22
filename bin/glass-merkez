@@ -14,8 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer, QUrl, qVersion, PYQT_VERSION_STR
-from PyQt6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap
+from PyQt6.QtCore import QProcess, QSettings, QSize, Qt, QTimer, QUrl, pyqtSignal, qVersion, PYQT_VERSION_STR
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -51,8 +51,17 @@ from PyQt6.QtWidgets import (
 HOME = Path.home()
 
 def app_icon() -> QIcon:
-    """Glass Tema Merkezi simgesi; tema simgesi yoksa KDE varsayılanına düşer."""
-    return QIcon.fromTheme("glass-merkez", QIcon.fromTheme("preferences-desktop-theme"))
+    """Glass Tema Merkezi simgesi; tema simgesi yoksa yerel SVG veya KDE varsayılanına düşer."""
+    ic = QIcon.fromTheme("glass-merkez")
+    if not ic.isNull():
+        return ic
+    for cand in (
+        HOME / ".local/share/icons/hicolor/scalable/apps/glass-merkez.svg",
+        Path(__file__).resolve().parent.parent / "icons/glass-merkez.svg",
+    ):
+        if cand.is_file():
+            return QIcon(str(cand))
+    return QIcon.fromTheme("preferences-desktop-theme")
 
 XDG_CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
 STATE_DIR = HOME / ".local/state/glass-blur"
@@ -327,13 +336,18 @@ def browser_wmclass_regex() -> str:
     return f"^({FIREFOX_WMCLASS_PART})$"
 
 
+def _escape_wmclass_for_ini(c: str) -> str:
+    """KWin kwinrulesrc INI formatında yalnız regex meta karakterlerini çift ters eğik çizgiyle kaçırır."""
+    return re.sub(r"([.^$*+?{}\[\]|()\\])", r"\\\\\1", c)
+
+
 def chromium_x11_wmclass_regex() -> str:
-    return "^(" + "|".join(re.escape(c) for c in CHROMIUM_X11_CLASSES) + ")$"
+    return "^(" + "|".join(_escape_wmclass_for_ini(c) for c in CHROMIUM_X11_CLASSES) + ")$"
 
 
 def chromium_all_wmclass_regex() -> str:
     both = list(CHROMIUM_WINDOW_CLASSES) + list(CHROMIUM_X11_CLASSES)
-    return "^(" + "|".join(re.escape(c) for c in both) + ")$"
+    return "^(" + "|".join(_escape_wmclass_for_ini(c) for c in both) + ")$"
 
 
 def all_browser_classes_lower() -> set[str]:
@@ -530,62 +544,15 @@ def inspect_edge_health() -> dict:
     if not popup_ok:
         issues.append("KWin Chromium/Edge popup koruma kuralı eksik")
 
-    # 4) Edge tema rengi maviye sıfırlanma bayrağı (follows_system_colors)
-    follows_sys = None
-    for cand in (
-        HOME / ".config/microsoft-edge-beta/Default/Preferences",
-        HOME / ".config/microsoft-edge/Default/Preferences",
-    ):
-        if cand.is_file():
-            try:
-                d = json.loads(cand.read_text(encoding="utf-8", errors="ignore"))
-                follows_sys = bool((d.get("browser") or {}).get("theme", {}).get("follows_system_colors", False))
-            except Exception:
-                follows_sys = None
-            break
-
     return {
         "x11_on": x11_on,
         "launcher": launcher_state,
         "dirty_flags": dirty_flags,
         "dup_browsers": dup_browsers,
         "popup_ok": popup_ok,
-        "follows_sys": follows_sys,
         "issues": issues,
         "ok": len(issues) == 0,
     }
-
-
-def fix_edge_theme_color_lock() -> tuple[bool, str]:
-    """Edge Preferences dosyasında follows_system_colors=false yaparak tema renginin
-    kapanıp açılınca varsayılan maviye dönmesini önler."""
-    try:
-        r = subprocess.run(["pgrep", "-f", "microsoft-edge"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if r.returncode == 0:
-            return False, "Önce Microsoft Edge'i tamamen kapat, sonra bu düğmeye tekrar tıkla (açıkken yapılan değişiklik çıkışta ezilir)."
-    except Exception:
-        pass
-    patched = []
-    for cand in (
-        HOME / ".config/microsoft-edge-beta/Default/Preferences",
-        HOME / ".config/microsoft-edge/Default/Preferences",
-    ):
-        if not cand.is_file():
-            continue
-        try:
-            d = json.loads(cand.read_text(encoding="utf-8", errors="ignore"))
-            brw = d.setdefault("browser", {})
-            thm = brw.setdefault("theme", {})
-            thm["follows_system_colors"] = False
-            tmp = cand.with_suffix(".tmp")
-            tmp.write_text(json.dumps(d, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, cand)
-            patched.append(cand.parent.parent.name)
-        except Exception as e:
-            return False, f"Preferences güncellenemedi: {e}"
-    if not patched:
-        return False, "Microsoft Edge profili (~/.config/microsoft-edge*) bulunamadı."
-    return True, f"Düzeltildi ({', '.join(patched)}): follows_system_colors kapatıldı. Edge'i açıp istediğin rengi seçebilirsin (diğer cihazdan mavi geliyorsa Ayarlar eşitlemesini de kontrol et)."
 
 ACCENT_PRESETS = [
     ("Şeftali", "#e5966a", "#d47a4a"),
@@ -710,6 +677,24 @@ def glass_preset_values(mode: str):
     }
 
 
+def match_blur_preset(
+    cur: tuple[int, int, int, int, int, int, int, int, int],
+    mode: str,
+    gtk3_on: bool,
+    gtk4_on: bool,
+) -> str | None:
+    """Verilen 9-lu slider degeri + GTK3/GTK4 blur durumunu hazir profillerle eslestirir."""
+    for pid, vals in glass_preset_values(mode).items():
+        if cur != vals:
+            continue
+        if pid == "opak":
+            if not gtk3_on and not gtk4_on:
+                return pid
+        elif gtk4_on:
+            return pid
+    return None
+
+
 def detect_active_blur_preset(mode: str) -> str | None:
     bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
     grp = "Effect-better-blur-dx" if bbdx else "Effect-blur"
@@ -728,15 +713,8 @@ def detect_active_blur_preset(mode: str) -> str | None:
         )
     except ValueError:
         return None
-    gtk4_on = read_gtk_blur_prefs()[1]
-    for pid, vals in glass_preset_values(mode).items():
-        if cur != vals:
-            continue
-        if pid == "opak" and not gtk4_on:
-            return pid
-        if pid != "opak" and gtk4_on:
-            return pid
-    return None
+    gtk3_on, gtk4_on = read_gtk_blur_prefs()
+    return match_blur_preset(cur, mode, gtk3_on, gtk4_on)
 
 
 def read_accent_pair() -> tuple[str, str]:
@@ -760,6 +738,11 @@ def write_accent_everywhere(dark_hex: str, light_hex: str, mode: str):
     )
     active_hex = dark_hex if mode == "koyu" else light_hex
     fg_hex = "#14181e" if mode == "koyu" else "#ffffff"
+    hx = active_hex.lstrip("#")
+    ar, ag, ab = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)) if len(hx) == 6 else (212, 122, 74)
+    # KDE'nin yerleşik duvar kağıdı vurgusu Glass vurgu rengini ezmesin
+    kwrite("kdeglobals", "General", "accentColorFromWallpaper", "false")
+    kwrite("kdeglobals", "General", "AccentColor", f"{ar},{ag},{ab}")
     subprocess.run(
         ["plasma-apply-colorscheme", "--accent-color", active_hex],
         check=False,
@@ -776,8 +759,6 @@ def write_accent_everywhere(dark_hex: str, light_hex: str, mode: str):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    hx = active_hex.lstrip("#")
-    ar, ag, ab = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)) if len(hx) == 6 else (212, 122, 74)
     sel_bg = f"rgba({ar}, {ag}, {ab}, {0.28 if mode == 'koyu' else 0.24})"
     sel_fg = "#f5f8fc" if mode == "koyu" else "#1d232b"
     # Write GTK3 & GTK4 accent override CSS (relative import works inside Flatpak too)
@@ -849,6 +830,7 @@ def extract_accent_from_wallpaper(image_path: str) -> tuple[str, str] | None:
 
 def write_kvantum_opacity(mode: str, opacity_pct: int):
     reduction = max(0, min(50, 100 - int(opacity_pct)))
+    menu_reduction = 0 if reduction == 0 else (38 if mode == "koyu" else 28)
     targets = ["GlassDark"] if mode == "koyu" else ["Glass", "GlassLight"]
     for base in (HOME / ".config/Kvantum", HOME / ".local/share/Kvantum"):
         for name in targets:
@@ -860,6 +842,8 @@ def write_kvantum_opacity(mode: str, opacity_pct: int):
                 txt = re.sub(r"(?m)^reduce_window_opacity\s*=.*$", f"reduce_window_opacity={reduction}", txt)
             else:
                 txt = txt.replace("[%General]\n", f"[%General]\nreduce_window_opacity={reduction}\n", 1)
+            if re.search(r"(?m)^reduce_menu_opacity\s*=", txt):
+                txt = re.sub(r"(?m)^reduce_menu_opacity\s*=.*$", f"reduce_menu_opacity={menu_reduction}", txt)
             p.write_text(txt, encoding="utf-8")
     # Sync matching Aurorae decoration.svg opacity so titlebar & window stay one seamless piece
     alpha_str = f"{max(50, min(100, int(opacity_pct))) / 100.0:.2f}"
@@ -1053,6 +1037,76 @@ def sync_firefox_userchrome(translucent: bool) -> bool:
     return changed
 
 
+class CollapsibleSection(QFrame):
+    """Gelişmiş / teknik ayarları derli toplu gizleyip tek tıkla açan cam kart."""
+
+    toggled = pyqtSignal(bool)
+
+    def __init__(self, title: str, summary: str = "", expanded: bool = False, parent=None):
+        super().__init__(parent)
+        self.setObjectName("GlassCard")
+        self._expanded = expanded
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        self.header_btn = QPushButton()
+        self.header_btn.setObjectName("CollapseHeader")
+        self.header_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.header_btn.clicked.connect(self.toggle)
+
+        hlay = QHBoxLayout(self.header_btn)
+        hlay.setContentsMargins(16, 11, 16, 11)
+        hlay.setSpacing(8)
+
+        self.chevron_lbl = QLabel("▾" if expanded else "▸")
+        self.chevron_lbl.setObjectName("MutedText")
+        self.chevron_lbl.setFixedWidth(12)
+        self.title_lbl = QLabel(title)
+        self.title_lbl.setObjectName("SectionTitle")
+        self.summary_lbl = QLabel(summary)
+        self.summary_lbl.setObjectName("MutedText")
+        self.summary_lbl.setTextFormat(Qt.TextFormat.RichText)
+
+        hlay.addWidget(self.chevron_lbl)
+        hlay.addWidget(self.title_lbl)
+        hlay.addStretch()
+        hlay.addWidget(self.summary_lbl)
+        outer.addWidget(self.header_btn)
+
+        self.divider = QFrame()
+        self.divider.setFrameShape(QFrame.Shape.HLine)
+        self.divider.setObjectName("SubDivider")
+        self.divider.setVisible(expanded)
+        outer.addWidget(self.divider)
+
+        self.body = QWidget()
+        self.body_layout = QVBoxLayout(self.body)
+        self.body_layout.setContentsMargins(16, 12, 16, 14)
+        self.body_layout.setSpacing(10)
+        self.body.setVisible(expanded)
+        outer.addWidget(self.body)
+
+    def set_summary(self, text: str):
+        self.summary_lbl.setText(text)
+
+    def set_expanded(self, expanded: bool):
+        if self._expanded == expanded:
+            return
+        self._expanded = expanded
+        self.chevron_lbl.setText("▾" if expanded else "▸")
+        self.divider.setVisible(expanded)
+        self.body.setVisible(expanded)
+        self.toggled.emit(expanded)
+
+    def is_expanded(self) -> bool:
+        return self._expanded
+
+    def toggle(self):
+        self.set_expanded(not self._expanded)
+
+
 class SelectionPreviewWidget(QWidget):
     """Dolphin sol panel (seçili disk + %100 doygun HDD kapasite çubuğu) canlı önizlemesi."""
 
@@ -1060,7 +1114,7 @@ class SelectionPreviewWidget(QWidget):
         super().__init__(parent)
         self._accent = "#d47a4a"
         self._dark = False
-        self.setFixedHeight(64)
+        self.setFixedHeight(72)
 
     def set_colors(self, accent_hex: str, dark: bool):
         self._accent = accent_hex
@@ -1072,47 +1126,75 @@ class SelectionPreviewWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
 
-        bg = QColor(20, 24, 30, 215) if self._dark else QColor(248, 250, 252, 235)
-        border = QColor(255, 255, 255, 28) if self._dark else QColor(29, 35, 43, 30)
+        bg = QColor(20, 24, 30, 220) if self._dark else QColor(248, 250, 252, 238)
+        border = QColor(255, 255, 255, 32) if self._dark else QColor(29, 35, 43, 32)
+        specular = QColor(255, 255, 255, 24) if self._dark else QColor(255, 255, 255, 190)
         fg = QColor("#eef2f6") if self._dark else QColor("#1d232b")
         muted = QColor("#9aa6b5") if self._dark else QColor("#566270")
-        track = QColor(255, 255, 255, 36) if self._dark else QColor(29, 35, 43, 36)
+        track = QColor(255, 255, 255, 38) if self._dark else QColor(29, 35, 43, 34)
         acc = QColor(self._accent)
-        sel_tint = QColor(acc.red(), acc.green(), acc.blue(), 72 if self._dark else 62)
+        sel_tint = QColor(acc.red(), acc.green(), acc.blue(), 74 if self._dark else 62)
 
-        # Frame
+        # Frosted glass frame
         p.setPen(border)
         p.setBrush(bg)
-        p.drawRoundedRect(1, 1, w - 2, h - 2, 6, 6)
+        p.drawRoundedRect(1, 1, w - 2, h - 2, 8, 8)
+        # Subtle top specular glint
+        p.setPen(specular)
+        p.drawLine(10, 2, w - 10, 2)
 
-        # Row 1: unselected item ("Belgeler")
+        # Row 1: unselected item ("Belgeler") with miniature folder glyph
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(acc.red(), acc.green(), acc.blue(), 175))
+        p.drawRoundedRect(13, 10, 12, 9, 2, 2)
+        p.drawRoundedRect(13, 8, 6, 3, 1, 1)
+
         font = p.font()
         font.setPointSizeF(8.5)
         p.setFont(font)
         p.setPen(muted)
-        p.drawText(14, 19, "Belgeler (normal öğe)")
+        p.drawText(31, 19, "Belgeler (normal öğe)")
 
-        # Row 2: selected drive ("Windows" + Glass Tint + left accent bar + 100% accent HDD bar)
-        rx, ry, rw, rh = 6, 26, w - 12, 32
+        # Right-side hex badge
+        hex_txt = self._accent.upper()
+        font_mono = QFont(font)
+        font_mono.setPointSizeF(7.8)
+        font_mono.setBold(True)
+        p.setFont(font_mono)
+        badge_w = 60
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(sel_tint)
-        p.drawRoundedRect(rx, ry, rw, rh, 5, 5)
+        p.drawRoundedRect(w - badge_w - 8, 7, badge_w, 15, 7, 7)
+        p.setPen(fg)
+        p.drawText(w - badge_w - 8, 7, badge_w, 15, Qt.AlignmentFlag.AlignCenter, hex_txt)
+
+        # Row 2: selected drive ("Windows" + Glass Tint + left accent bar + 100% accent HDD bar)
+        rx, ry, rw, rh = 6, 28, w - 12, 37
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(sel_tint)
+        p.drawRoundedRect(rx, ry, rw, rh, 6, 6)
         # 4px solid accent left bar
         p.setBrush(acc)
-        p.drawRoundedRect(rx, ry, 4, rh, 2, 2)
+        p.drawRoundedRect(rx, ry + 1, 4, rh - 2, 2, 2)
+
+        # Miniature drive icon
+        p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 190))
+        p.drawRoundedRect(rx + 11, ry + 7, 11, 8, 2, 2)
+        p.setBrush(acc)
+        p.drawEllipse(rx + 18, ry + 11, 2, 2)
 
         font.setBold(True)
         p.setFont(font)
         p.setPen(fg)
-        p.drawText(rx + 12, ry + 15, "Windows (seçili disk · cam vurgu)")
+        p.drawText(rx + 28, ry + 16, "Windows · Cam Vurgu + HDD Çubuğu")
 
         # HDD capacity bar (track + 76% solid accent fill)
-        bx, by, bw, bh = rx + 12, ry + 22, rw - 24, 5
+        bx, by, bw, bh = rx + 28, ry + 24, rw - 40, 6
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(track)
-        p.drawRoundedRect(bx, by, bw, bh, 2, 2)
+        p.drawRoundedRect(bx, by, bw, bh, 3, 3)
         p.setBrush(acc)
-        p.drawRoundedRect(bx, by, int(bw * 0.76), bh, 2, 2)
+        p.drawRoundedRect(bx, by, int(bw * 0.76), bh, 3, 3)
 
 
 class ThemePreviewCard(QFrame):
@@ -1186,11 +1268,14 @@ class ThemePreviewCard(QFrame):
         p.drawEllipse(-20, -18, 80, 80)
 
         # Miniature glass window
-        win_col = QColor(20, 24, 30, 195) if self.dark_win else QColor(243, 245, 248, 215)
-        win_border = QColor(255, 255, 255, 40) if self.dark_win else QColor(29, 35, 43, 45)
+        win_col = QColor(20, 24, 30, 202) if self.dark_win else QColor(243, 245, 248, 222)
+        win_border = QColor(255, 255, 255, 48) if self.dark_win else QColor(29, 35, 43, 46)
         p.setBrush(win_col)
         p.setPen(win_border)
         p.drawRoundedRect(24, 12, w - 48, h - 34, 8, 8)
+        # Subtle glass top specular rim
+        p.setPen(QColor(255, 255, 255, 58 if self.dark_win else 190))
+        p.drawLine(32, 13, w - 32, 13)
 
         # Theme-harmonized circular window buttons
         dot_cols = (c_dark.lighter(128), c_dark, c_light)
@@ -1253,6 +1338,12 @@ class GlassCenterWindow(QMainWindow):
         self.proc.finished.connect(self._on_proc_finished)
         self._busy_label = ""
         self._after_callback = None
+        self._check_after_blur_update = False
+        self._syncing_ui = False
+        self._applied_blur_snapshot = None
+        self.accent_swatch_buttons = []
+        self.custom_accent_btn = None
+        self.custom_preset_btn = None
 
         self.chk_proc = QProcess(self)
         self.chk_proc.finished.connect(self._on_update_check_done)
@@ -1279,50 +1370,8 @@ class GlassCenterWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(16, 14, 16, 12)
-        root.setSpacing(12)
-
-        # Header
-        header = QHBoxLayout()
-        title_box = QVBoxLayout()
-        title_box.setSpacing(2)
-        h1 = QLabel("Glass Tema Merkezi")
-        h1.setObjectName("AppTitle")
-        h2 = QLabel("KDE Plasma 6 Buzlu Cam • Giriş Ekranı • GTK3/GTK4 • Better Blur DX")
-        h2.setObjectName("MutedText")
-        title_box.addWidget(h1)
-        title_box.addWidget(h2)
-        header.addLayout(title_box)
-
-        self.version_badge = QLabel(app_version_label())
-        self.version_badge.setObjectName("MutedText")
-        self.version_badge.setToolTip("Kurulu sürüm (VERSION dosyası)")
-        header.addWidget(self.version_badge, 0, Qt.AlignmentFlag.AlignTop)
-        header.addStretch()
-
-        self.refresh_btn = QPushButton("Durumu Yenile")
-        self.refresh_btn.setIcon(QIcon.fromTheme("view-refresh"))
-        self.refresh_btn.clicked.connect(self._refresh_all)
-        header.addWidget(self.refresh_btn)
-        root.addLayout(header)
-
-        # Live summary status pill strip
-        pill_row = QHBoxLayout()
-        pill_row.setSpacing(8)
-        self.pill_mode = QLabel("Mod: —")
-        self.pill_mode.setObjectName("StatusPill")
-        self.pill_accent = QLabel("● Vurgu: —")
-        self.pill_accent.setObjectName("StatusPill")
-        self.pill_profile = QLabel("Profil: —")
-        self.pill_profile.setObjectName("StatusPill")
-        self.pill_blur = QLabel("Blur: —")
-        self.pill_blur.setObjectName("StatusPill")
-        self.pill_edge = QLabel("Edge: —")
-        self.pill_edge.setObjectName("StatusPill")
-        for pl in (self.pill_mode, self.pill_accent, self.pill_profile, self.pill_blur, self.pill_edge):
-            pill_row.addWidget(pl)
-        pill_row.addStretch()
-        root.addLayout(pill_row)
+        root.setContentsMargins(14, 14, 14, 10)
+        root.setSpacing(10)
 
         # Global update / KWin mismatch alert banner (hidden until needed)
         self.alert_banner = QFrame()
@@ -1341,53 +1390,163 @@ class GlassCenterWindow(QMainWindow):
         ab_lay.addWidget(self.alert_btn)
         root.addWidget(self.alert_banner)
 
-        # Main split: left nav + right pages
+        # Main split: left sidebar + right content area
         body = QHBoxLayout()
         body.setSpacing(14)
 
         nav_frame = QFrame()
         nav_frame.setObjectName("NavPane")
-        nav_frame.setFixedWidth(195)
+        nav_frame.setFixedWidth(216)
         nav_layout = QVBoxLayout(nav_frame)
-        nav_layout.setContentsMargins(8, 10, 8, 10)
-        nav_layout.setSpacing(6)
+        nav_layout.setContentsMargins(10, 12, 10, 10)
+        nav_layout.setSpacing(4)
+
+        # Sidebar brand header
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(4, 2, 4, 8)
+        brand_row.setSpacing(9)
+        brand_icon = QLabel()
+        brand_icon.setPixmap(app_icon().pixmap(QSize(28, 28)))
+        brand_icon.setFixedSize(28, 28)
+        brand_txt = QVBoxLayout()
+        brand_txt.setSpacing(1)
+        brand_name = QLabel("Glass Tema")
+        brand_name.setObjectName("BrandTitle")
+        self.version_badge = QLabel(f"v{app_version_label()}")
+        self.version_badge.setObjectName("MutedSmall")
+        self.version_badge.setToolTip("Kurulu sürüm (VERSION dosyası)")
+        brand_txt.addWidget(brand_name)
+        brand_txt.addWidget(self.version_badge)
+        brand_row.addWidget(brand_icon)
+        brand_row.addLayout(brand_txt, 1)
+        nav_layout.addLayout(brand_row)
+
+        self._page_meta = [
+            ("Tema & Renk", "Genel tema modu, dinamik vurgu rengi ve simge eşitleme"),
+            ("Duvar Kağıdı & Masaüstü", "Duvar kağıdı, kilit/giriş ekranı, zamanlayıcı ve masaüstü saati"),
+            ("Buzlu Cam & Blur", "Hazır cam profilleri, bulanıklık yoğunluğu ve ince ayarlar"),
+            ("Uygulama Listesi", "Özel uygulamalara buzlu cam ekleme ve pencere sınıfları"),
+            ("Bakım & Güncelleme", "GitHub güncellemeleri, yedekleme ve sistem tanılama"),
+            ("Hakkında", "Sürüm bilgisi, bağlantılar ve Plasma/KWin ortamı"),
+        ]
 
         self.nav_buttons = []
-        nav_items = [
-            ("preferences-desktop-theme", "Tema && Duvar Kağıdı"),
-            ("preferences-desktop-effects", "Buzlu Cam && Blur"),
-            ("applications-all", "Uygulama Listesi"),
-            ("system-software-update", "Güncelleme && Bakım"),
-            ("help-about", "Hakkında"),
+        nav_groups = [
+            ("GÖRÜNÜM", [
+                (0, "preferences-desktop-theme", "Tema && Renk"),
+                (1, "preferences-desktop-wallpaper", "Duvar Kağıdı && Masaüstü"),
+            ]),
+            ("CAM & EFEKTLER", [
+                (2, "preferences-desktop-effects", "Buzlu Cam && Blur"),
+                (3, "applications-all", "Uygulama Listesi"),
+            ]),
+            ("SİSTEM", [
+                (4, "system-software-update", "Bakım && Güncelleme"),
+                (5, "help-about", "Hakkında"),
+            ]),
         ]
-        for idx, (icon_name, label) in enumerate(nav_items):
-            btn = QPushButton(label)
-            btn.setIcon(QIcon.fromTheme(icon_name))
-            btn.setCheckable(True)
-            btn.setObjectName("NavButton")
-            btn.clicked.connect(lambda checked, i=idx: self._switch_page(i))
-            nav_layout.addWidget(btn)
-            self.nav_buttons.append(btn)
+        for g_idx, (group_title, items) in enumerate(nav_groups):
+            if g_idx > 0:
+                nav_layout.addSpacing(6)
+            glbl = QLabel(group_title)
+            glbl.setObjectName("NavGroupLabel")
+            nav_layout.addWidget(glbl)
+            for page_idx, icon_name, label in items:
+                btn = QPushButton(label)
+                btn.setIcon(QIcon.fromTheme(icon_name))
+                btn.setCheckable(True)
+                btn.setObjectName("NavButton")
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.clicked.connect(lambda _c, i=page_idx: self._switch_page(i))
+                nav_layout.addWidget(btn)
+                self.nav_buttons.append(btn)
 
         nav_layout.addStretch()
 
+        # Compact clickable live status summary card in sidebar footer
+        self.side_summary = QFrame()
+        self.side_summary.setObjectName("SideSummary")
+        ss_lay = QVBoxLayout(self.side_summary)
+        ss_lay.setContentsMargins(10, 8, 10, 8)
+        ss_lay.setSpacing(3)
+        self.side_mode_lbl = QLabel("Mod: —")
+        self.side_mode_lbl.setObjectName("SideSummaryLine")
+        self.side_mode_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.side_mode_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.side_mode_lbl.setToolTip("Tema & Renk sekmesine git (Ctrl+1)")
+        self.side_mode_lbl.mousePressEvent = lambda _e: self._switch_page(0)
+        self.side_blur_lbl = QLabel("Blur: —")
+        self.side_blur_lbl.setObjectName("MutedSmall")
+        self.side_blur_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.side_blur_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.side_blur_lbl.setToolTip("Buzlu Cam & Blur sekmesine git (Ctrl+3)")
+        self.side_blur_lbl.mousePressEvent = lambda _e: self._switch_page(2)
+        ss_lay.addWidget(self.side_mode_lbl)
+        ss_lay.addWidget(self.side_blur_lbl)
+        nav_layout.addWidget(self.side_summary)
+
+        nav_layout.addSpacing(4)
         self.log_toggle_btn = QPushButton("İşlem Günlüğü")
         self.log_toggle_btn.setIcon(QIcon.fromTheme("utilities-terminal"))
         self.log_toggle_btn.setCheckable(True)
         self.log_toggle_btn.setObjectName("NavButton")
+        self.log_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.log_toggle_btn.setToolTip("İşlem günlüğünü aç / kapat (Ctrl+L)")
         self.log_toggle_btn.toggled.connect(self._toggle_log)
         nav_layout.addWidget(self.log_toggle_btn)
 
+        # Keyboard shortcuts: Ctrl+1..6 switch tabs, Ctrl+R refresh, Ctrl+L log, Esc hide log
+        self._shortcuts = []
+        for idx in range(6):
+            sc = QShortcut(QKeySequence(f"Ctrl+{idx + 1}"), self)
+            sc.activated.connect(lambda i=idx: self._switch_page(i))
+            self._shortcuts.append(sc)
+        sc_ref = QShortcut(QKeySequence("Ctrl+R"), self)
+        sc_ref.activated.connect(self._refresh_all)
+        self._shortcuts.append(sc_ref)
+        sc_log = QShortcut(QKeySequence("Ctrl+L"), self)
+        sc_log.activated.connect(lambda: self.log_toggle_btn.setChecked(not self.log_toggle_btn.isChecked()))
+        self._shortcuts.append(sc_log)
+        sc_esc = QShortcut(QKeySequence("Escape"), self)
+        sc_esc.activated.connect(lambda: self.log_toggle_btn.setChecked(False) if self.log_view.isVisible() else None)
+        self._shortcuts.append(sc_esc)
+
         body.addWidget(nav_frame)
+
+        # Right content column: clean per-page header + stacked pages
+        right_col = QVBoxLayout()
+        right_col.setContentsMargins(0, 2, 0, 0)
+        right_col.setSpacing(12)
+
+        page_head = QHBoxLayout()
+        page_head.setContentsMargins(2, 0, 6, 0)
+        ph_txt = QVBoxLayout()
+        ph_txt.setSpacing(2)
+        self.page_title_lbl = QLabel("Tema & Renk")
+        self.page_title_lbl.setObjectName("AppTitle")
+        self.page_sub_lbl = QLabel("")
+        self.page_sub_lbl.setObjectName("MutedText")
+        ph_txt.addWidget(self.page_title_lbl)
+        ph_txt.addWidget(self.page_sub_lbl)
+        page_head.addLayout(ph_txt, 1)
+
+        self.refresh_btn = QPushButton("Yenile")
+        self.refresh_btn.setIcon(QIcon.fromTheme("view-refresh"))
+        self.refresh_btn.setToolTip("Tüm durum bilgilerini yeniden oku")
+        self.refresh_btn.clicked.connect(self._refresh_all)
+        page_head.addWidget(self.refresh_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        right_col.addLayout(page_head)
 
         self.pages = QStackedWidget()
         self.pages.addWidget(self._build_theme_page())
+        self.pages.addWidget(self._build_desktop_page())
         self.pages.addWidget(self._build_blur_page())
         self.pages.addWidget(self._build_apps_page())
         self.pages.addWidget(self._build_updates_page())
         self.pages.addWidget(self._build_about_page())
-        body.addWidget(self.pages, 1)
+        right_col.addWidget(self.pages, 1)
 
+        body.addLayout(right_col, 1)
         root.addLayout(body, 1)
 
         # Collapsible live log output
@@ -1400,12 +1559,13 @@ class GlassCenterWindow(QMainWindow):
 
         # Status bar
         status_row = QHBoxLayout()
+        status_row.setContentsMargins(4, 0, 4, 0)
         self.status_lbl = QLabel("Hazır")
-        self.status_lbl.setObjectName("MutedText")
+        self.status_lbl.setObjectName("MutedSmall")
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
         self.progress.setFixedWidth(150)
-        self.progress.setFixedHeight(10)
+        self.progress.setFixedHeight(8)
         self.progress.setVisible(False)
         status_row.addWidget(self.status_lbl, 1)
         status_row.addWidget(self.progress)
@@ -1444,50 +1604,147 @@ class GlassCenterWindow(QMainWindow):
         lay.setContentsMargins(2, 0, 6, 4)
         lay.setSpacing(14)
 
-        sec1 = QLabel("Genel Tema Modu")
-        sec1.setObjectName("SectionTitle")
-        lay.addWidget(sec1)
-
+        # 1) Theme Mode Cards
         cards_row = QHBoxLayout()
-        cards_row.setSpacing(10)
+        cards_row.setSpacing(12)
         self.theme_cards = {}
         for mid, title, sub, dp, dw in (
-            ("koyu", "Glass Koyu", "Koyu buzlu cam panel + koyu cam uygulamalar", True, True),
-            ("acik", "Glass Açık", "İnci buzlu cam panel + açık cam uygulamalar", False, False),
-            ("alacakaranlik", "Alacakaranlık", "Koyu cam alt panel + açık cam uygulamalar", True, False),
+            ("koyu", "Glass Koyu", "Koyu cam panel + koyu pencereler", True, True),
+            ("acik", "Glass Açık", "İnci cam panel + açık pencereler", False, False),
+            ("alacakaranlik", "Alacakaranlık", "Koyu cam panel + açık pencereler", True, False),
         ):
             card = ThemePreviewCard(mid, title, sub, dp, dw, self.apply_theme_mode)
             self.theme_cards[mid] = card
             cards_row.addWidget(card)
         lay.addLayout(cards_row)
 
-        # Wallpaper & Plasma Login card
+        # 2) Accent Color Card (2-column balanced layout: palette left, live preview right)
+        acc_card = QFrame()
+        acc_card.setObjectName("GlassCard")
+        al = QVBoxLayout(acc_card)
+        al.setContentsMargins(16, 14, 16, 14)
+        al.setSpacing(12)
+
+        acc_head = QHBoxLayout()
+        at = QLabel("Vurgu Rengi (KDE & GTK)")
+        at.setObjectName("SectionTitle")
+        wall_acc_btn = QPushButton("Duvar Kağıdından Çek")
+        wall_acc_btn.setIcon(QIcon.fromTheme("color-picker"))
+        wall_acc_btn.clicked.connect(self.extract_wallpaper_accent)
+        acc_head.addWidget(at)
+        acc_head.addStretch()
+        acc_head.addWidget(wall_acc_btn)
+        al.addLayout(acc_head)
+
+        acc_body = QHBoxLayout()
+        acc_body.setSpacing(16)
+
+        acc_left = QVBoxLayout()
+        acc_left.setSpacing(10)
+        sw_row = QHBoxLayout()
+        sw_row.setSpacing(8)
+        self.accent_swatch_buttons = []
+        for name, dk, lt in ACCENT_PRESETS:
+            sw = QPushButton()
+            sw.setFixedSize(28, 28)
+            sw.setCursor(Qt.CursorShape.PointingHandCursor)
+            sw.setToolTip(f"{name} ({dk} / {lt})")
+            sw.clicked.connect(lambda _c, d=dk, l=lt, n=name: self.apply_custom_accent(d, l, n))
+            sw_row.addWidget(sw)
+            self.accent_swatch_buttons.append((name, dk, lt, sw))
+        self.custom_accent_btn = QPushButton("Özel…")
+        self.custom_accent_btn.setObjectName("PresetButton")
+        self.custom_accent_btn.setCheckable(True)
+        self.custom_accent_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.custom_accent_btn.setToolTip("Renk seçiciden istediğin özel vurgu rengini seç")
+        self.custom_accent_btn.clicked.connect(self.choose_custom_accent_color)
+        sw_row.addWidget(self.custom_accent_btn)
+        sw_row.addStretch()
+        acc_left.addLayout(sw_row)
+
+        acc_hint = QLabel("Seçili öğelerde yumuşak cam vurgusu, ilerleme ve HDD çubuklarında tam vurgu rengi kullanılır.")
+        acc_hint.setWordWrap(True)
+        acc_hint.setObjectName("MutedSmall")
+        acc_left.addWidget(acc_hint)
+        acc_left.addStretch()
+
+        self.sel_preview = SelectionPreviewWidget()
+        self.sel_preview.setMinimumWidth(290)
+        acc_body.addLayout(acc_left, 1)
+        acc_body.addWidget(self.sel_preview, 1)
+        al.addLayout(acc_body)
+        lay.addWidget(acc_card)
+
+        # 3) Dynamic Color Sync Card (clean 2x2 grid)
+        sync_card = QFrame()
+        sync_card.setObjectName("GlassCard")
+        syl = QVBoxLayout(sync_card)
+        syl.setContentsMargins(16, 14, 16, 14)
+        syl.setSpacing(10)
+        syt = QLabel("Otomatik Renk Eşitleme")
+        syt.setObjectName("SectionTitle")
+        syl.addWidget(syt)
+
+        sy_grid = QGridLayout()
+        sy_grid.setHorizontalSpacing(18)
+        sy_grid.setVerticalSpacing(8)
+
+        self.auto_wall_acc_cb = QCheckBox("Duvar kağıdı değişince vurgu rengini güncelle")
+        self.auto_wall_acc_cb.toggled.connect(self.save_wallpaper_sync_prefs)
+
+        self.icon_accent_cb = QCheckBox("Klasör && Dolphin simgelerini vurgu rengiyle eşitle")
+        self.icon_accent_cb.toggled.connect(self.toggle_icon_accent)
+
+        self.auto_clock_tint_cb = QCheckBox("Sağ üst Anurati saatini vurgu rengiyle eşitle")
+        self.auto_clock_tint_cb.toggled.connect(self.save_wallpaper_sync_prefs)
+
+        self.kurve_accent_cb = QCheckBox("Kurve ses görselleştirici çubuklarını eşitle")
+        self.kurve_accent_cb.toggled.connect(self.toggle_kurve_accent)
+
+        sy_grid.addWidget(self.auto_wall_acc_cb, 0, 0)
+        sy_grid.addWidget(self.icon_accent_cb, 0, 1)
+        sy_grid.addWidget(self.auto_clock_tint_cb, 1, 0)
+        sy_grid.addWidget(self.kurve_accent_cb, 1, 1)
+        syl.addLayout(sy_grid)
+        lay.addWidget(sync_card)
+
+        lay.addStretch()
+        return self._wrap_scroll(page)
+
+    def _build_desktop_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(2, 0, 6, 4)
+        lay.setSpacing(14)
+
+        # 1) Wallpaper & Lock/Login Screen Card
         wall_card = QFrame()
         wall_card.setObjectName("GlassCard")
         wl = QVBoxLayout(wall_card)
         wl.setContentsMargins(16, 14, 16, 14)
-        wl.setSpacing(10)
+        wl.setSpacing(12)
 
-        w_title = QLabel("Duvar Kağıdı, Kilit & Giriş Ekranı (Plasma Login / SDDM)")
+        w_title = QLabel("Duvar Kağıdı, Kilit & Giriş Ekranı")
         w_title.setObjectName("SectionTitle")
         wl.addWidget(w_title)
 
         w_body = QHBoxLayout()
-        w_body.setSpacing(14)
+        w_body.setSpacing(16)
 
         self.wall_thumb = QLabel("Önizleme yok")
-        self.wall_thumb.setFixedSize(180, 102)
+        self.wall_thumb.setFixedSize(200, 114)
         self.wall_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.wall_thumb.setObjectName("WallThumb")
         w_body.addWidget(self.wall_thumb)
 
         w_right = QVBoxLayout()
-        w_right.setSpacing(8)
+        w_right.setSpacing(9)
 
         path_row = QHBoxLayout()
+        path_row.setSpacing(8)
         self.wall_input = QLineEdit(self.current_wallpaper)
         self.wall_input.setPlaceholderText("Duvar kağıdı dosya yolu...")
-        browse_btn = QPushButton("Görsel Seç...")
+        browse_btn = QPushButton("Görsel Seç…")
         browse_btn.setIcon(QIcon.fromTheme("document-open"))
         browse_btn.clicked.connect(self.choose_wallpaper)
         path_row.addWidget(self.wall_input, 1)
@@ -1499,93 +1756,45 @@ class GlassCenterWindow(QMainWindow):
         w_right.addWidget(self.login_clock_cb)
 
         btn_row = QHBoxLayout()
-        apply_wall_btn = QPushButton("Masaüstü + Giriş + Kilit Ekranına Uygula")
+        apply_wall_btn = QPushButton("Masaüstü + Kilit + Giriş Ekranına Uygula")
         apply_wall_btn.setObjectName("PrimaryButton")
         apply_wall_btn.setIcon(QIcon.fromTheme("preferences-desktop-wallpaper"))
         apply_wall_btn.clicked.connect(self.apply_wallpaper_everywhere)
         btn_row.addWidget(apply_wall_btn)
         btn_row.addStretch()
         w_right.addLayout(btn_row)
+        w_right.addStretch()
 
         w_body.addLayout(w_right, 1)
         wl.addLayout(w_body)
+
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.HLine)
+        sep.setObjectName("SubDivider")
+        wl.addWidget(sep)
+
+        ws_row = QHBoxLayout()
+        ws_row.setSpacing(18)
+        self.auto_lock_wall_cb = QCheckBox("Kilit ekranını duvar kağıdıyla otomatik eşitle")
+        self.auto_lock_wall_cb.toggled.connect(self.save_wallpaper_sync_prefs)
+        self.auto_login_sync_cb = QCheckBox("Giriş ekranını da otomatik eşitle (şifresiz)")
+        self.auto_login_sync_cb.toggled.connect(self.toggle_auto_login_sync)
+        ws_row.addWidget(self.auto_lock_wall_cb)
+        ws_row.addWidget(self.auto_login_sync_cb)
+        ws_row.addStretch()
+        wl.addLayout(ws_row)
         lay.addWidget(wall_card)
 
-        # Accent color & Day/Night schedule side-by-side cards
-        extras_row = QHBoxLayout()
-        extras_row.setSpacing(12)
+        # 2) Day/Night Schedule & Anurati Clock side-by-side (matched height!)
+        mid_row = QHBoxLayout()
+        mid_row.setSpacing(12)
 
-        # Accent picker card
-        acc_card = QFrame()
-        acc_card.setObjectName("GlassCard")
-        al = QVBoxLayout(acc_card)
-        al.setContentsMargins(14, 12, 14, 12)
-        al.setSpacing(8)
-        at = QLabel("Vurgu Rengi (KDE & GTK)")
-        at.setObjectName("SectionTitle")
-        al.addWidget(at)
-
-        sw_row = QHBoxLayout()
-        sw_row.setSpacing(8)
-        for name, dk, lt in ACCENT_PRESETS:
-            sw = QPushButton()
-            sw.setFixedSize(26, 26)
-            sw.setCursor(Qt.CursorShape.PointingHandCursor)
-            sw.setToolTip(f"{name} ({dk} / {lt})")
-            sw.setStyleSheet(
-                f"QPushButton {{ background: {dk}; border-radius: 13px; border: 2px solid rgba(255,255,255,0.35); }}"
-                f"QPushButton:hover {{ border: 2px solid #ffffff; }}"
-            )
-            sw.clicked.connect(lambda _c, d=dk, l=lt, n=name: self.apply_custom_accent(d, l, n))
-            sw_row.addWidget(sw)
-        custom_col_btn = QPushButton("Özel…")
-        custom_col_btn.setToolTip("Renk seçiciden istediğin özel vurgu rengini seç")
-        custom_col_btn.clicked.connect(self.choose_custom_accent_color)
-        sw_row.addWidget(custom_col_btn)
-        sw_row.addStretch()
-        al.addLayout(sw_row)
-
-        self.sel_preview = SelectionPreviewWidget()
-        al.addWidget(self.sel_preview)
-
-        wall_acc_btn = QPushButton("Duvar Kağıdından Renk Çek")
-        wall_acc_btn.setIcon(QIcon.fromTheme("color-picker"))
-        wall_acc_btn.clicked.connect(self.extract_wallpaper_accent)
-        al.addWidget(wall_acc_btn)
-
-        self.auto_wall_acc_cb = QCheckBox("Duvar kağıdı değişince rengi otomatik güncelle")
-        self.auto_wall_acc_cb.toggled.connect(self.save_wallpaper_sync_prefs)
-        al.addWidget(self.auto_wall_acc_cb)
-
-        self.auto_clock_tint_cb = QCheckBox("Sağ üst Anurati saatini vurgu rengiyle eşitle")
-        self.auto_clock_tint_cb.toggled.connect(self.save_wallpaper_sync_prefs)
-        al.addWidget(self.auto_clock_tint_cb)
-
-        self.auto_lock_wall_cb = QCheckBox("Duvar kağıdı değişince kilit ekranını da eşitle")
-        self.auto_lock_wall_cb.toggled.connect(self.save_wallpaper_sync_prefs)
-        al.addWidget(self.auto_lock_wall_cb)
-
-        self.auto_login_sync_cb = QCheckBox("Duvar kağıdı ve vurgu rengi değişince giriş ekranını da eşitle (şifresiz)")
-        self.auto_login_sync_cb.toggled.connect(self.toggle_auto_login_sync)
-        al.addWidget(self.auto_login_sync_cb)
-
-        self.icon_accent_cb = QCheckBox("Klasör ve Dolphin simgelerini vurgu rengiyle eşitle (Fluent Glass)")
-        self.icon_accent_cb.toggled.connect(self.toggle_icon_accent)
-        al.addWidget(self.icon_accent_cb)
-
-        self.kurve_accent_cb = QCheckBox("Kurve ses görselleştirici çubuklarını vurgu rengiyle eşitle")
-        self.kurve_accent_cb.toggled.connect(self.toggle_kurve_accent)
-        al.addWidget(self.kurve_accent_cb)
-        al.addStretch()
-        extras_row.addWidget(acc_card, 1)
-
-        # Day/Night schedule card
         sch_card = QFrame()
         sch_card.setObjectName("GlassCard")
         sl = QVBoxLayout(sch_card)
-        sl.setContentsMargins(14, 12, 14, 12)
-        sl.setSpacing(8)
-        st = QLabel("Otomatik Gündüz / Gece Geçişi")
+        sl.setContentsMargins(16, 14, 16, 14)
+        sl.setSpacing(10)
+        st = QLabel("Gündüz / Gece Zamanlayıcısı")
         st.setObjectName("SectionTitle")
         sl.addWidget(st)
 
@@ -1594,7 +1803,7 @@ class GlassCenterWindow(QMainWindow):
 
         sgrid = QGridLayout()
         sgrid.setHorizontalSpacing(8)
-        sgrid.setVerticalSpacing(5)
+        sgrid.setVerticalSpacing(6)
         self.day_time_in = QLineEdit("07:30")
         self.day_time_in.setFixedWidth(64)
         self.day_mode_cb = QComboBox()
@@ -1617,40 +1826,46 @@ class GlassCenterWindow(QMainWindow):
         sgrid.addWidget(self.night_mode_cb, 1, 2)
         sl.addLayout(sgrid)
 
+        sch_row = QHBoxLayout()
         sch_save = QPushButton("Zamanlayıcıyı Kaydet")
         sch_save.setObjectName("PrimaryButton")
         sch_save.clicked.connect(self.save_daynight_schedule)
-        sl.addWidget(sch_save)
-        extras_row.addWidget(sch_card, 1)
-
-        lay.addLayout(extras_row)
-
-        # Anurati Desktop Clock & System Tray Quick Controls card
-        clk_tray_row = QHBoxLayout()
-        clk_tray_row.setSpacing(12)
+        sch_row.addWidget(sch_save)
+        sch_row.addStretch()
+        sl.addLayout(sch_row)
+        sl.addStretch()
+        mid_row.addWidget(sch_card, 1)
 
         clk_card = QFrame()
         clk_card.setObjectName("GlassCard")
         cl = QVBoxLayout(clk_card)
-        cl.setContentsMargins(14, 12, 14, 12)
-        cl.setSpacing(8)
+        cl.setContentsMargins(16, 14, 16, 14)
+        cl.setSpacing(10)
         ct = QLabel("Sağ Üst Anurati Saat")
         ct.setObjectName("SectionTitle")
         cl.addWidget(ct)
 
+        clk_sub = QLabel("Masaüstündeki gün/tarih saatinin yazı boyutunu ayarla veya görünürlüğünü değiştir.")
+        clk_sub.setWordWrap(True)
+        clk_sub.setObjectName("MutedSmall")
+        cl.addWidget(clk_sub)
+
         cs_row = QHBoxLayout()
+        cs_row.setSpacing(10)
         cs_row.addWidget(QLabel("Boyut:"))
         self.clock_size_slider = QSlider(Qt.Orientation.Horizontal)
         self.clock_size_slider.setRange(36, 72)
         self.clock_size_slider.setValue(56)
         self.clock_size_val = QLabel("56 pt")
         self.clock_size_val.setObjectName("CardTitle")
+        self.clock_size_val.setFixedWidth(44)
         self.clock_size_slider.valueChanged.connect(lambda v: self.clock_size_val.setText(f"{v} pt"))
         cs_row.addWidget(self.clock_size_slider, 1)
         cs_row.addWidget(self.clock_size_val)
         cl.addLayout(cs_row)
 
         cb_row = QHBoxLayout()
+        cb_row.setSpacing(8)
         btn_clk_apply = QPushButton("Saati Uygula")
         btn_clk_apply.setObjectName("PrimaryButton")
         btn_clk_apply.clicked.connect(self.apply_clock_settings)
@@ -1660,62 +1875,31 @@ class GlassCenterWindow(QMainWindow):
         cb_row.addWidget(btn_clk_toggle)
         cb_row.addStretch()
         cl.addLayout(cb_row)
-        clk_tray_row.addWidget(clk_card, 1)
+        cl.addStretch()
+        mid_row.addWidget(clk_card, 1)
+        lay.addLayout(mid_row)
 
+        # 3) System Tray compact bar
         tray_card = QFrame()
         tray_card.setObjectName("GlassCard")
-        trl = QVBoxLayout(tray_card)
-        trl.setContentsMargins(14, 12, 14, 12)
-        trl.setSpacing(8)
-        trt = QLabel("Sistem Tepsisi (Tray) Hızlı Menü")
+        trl = QHBoxLayout(tray_card)
+        trl.setContentsMargins(16, 12, 16, 12)
+        trl.setSpacing(12)
+        tr_left = QVBoxLayout()
+        tr_left.setSpacing(4)
+        trt = QLabel("Sistem Tepsisi Hızlı Menüsü")
         trt.setObjectName("SectionTitle")
-        trl.addWidget(trt)
-
         self.tray_auto_cb = QCheckBox("Oturum açılışında tepsi ikonunu otomatik başlat")
         self.tray_auto_cb.toggled.connect(self.toggle_tray_autostart)
-        trl.addWidget(self.tray_auto_cb)
+        tr_left.addWidget(trt)
+        tr_left.addWidget(self.tray_auto_cb)
+        trl.addLayout(tr_left, 1)
 
-        tr_row = QHBoxLayout()
-        btn_tray_now = QPushButton("Tepsi İkonunu Şimdi Göster")
+        btn_tray_now = QPushButton("Tepside Göster")
         btn_tray_now.setIcon(app_icon())
         btn_tray_now.clicked.connect(self.ensure_tray_icon)
-        tr_row.addWidget(btn_tray_now)
-        tr_row.addStretch()
-        trl.addLayout(tr_row)
-        clk_tray_row.addWidget(tray_card, 1)
-
-        lay.addLayout(clk_tray_row)
-
-        # Quick desktop actions
-        quick_card = QFrame()
-        quick_card.setObjectName("GlassCard")
-        ql = QHBoxLayout(quick_card)
-        ql.setContentsMargins(16, 12, 16, 12)
-        ql.setSpacing(10)
-        q_lbl = QLabel("Hızlı Masaüstü İşlemleri:")
-        q_lbl.setObjectName("CardTitle")
-        ql.addWidget(q_lbl)
-        ql.addStretch()
-
-        restart_plasma_btn = QPushButton("Plasma'yı Yenile")
-        restart_plasma_btn.setIcon(QIcon.fromTheme("system-reboot"))
-        restart_plasma_btn.clicked.connect(
-            lambda: self.run_cmd(
-                ["systemctl", "--user", "restart", "plasma-plasmashell.service"],
-                "Plasma yeniden başlatılıyor...",
-            )
-        )
-        reconf_kwin_btn = QPushButton("KWin'i Yenile")
-        reconf_kwin_btn.setIcon(QIcon.fromTheme("preferences-system-windows"))
-        reconf_kwin_btn.clicked.connect(
-            lambda: self.run_cmd(
-                ["busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure"],
-                "KWin yeniden yapılandırılıyor...",
-            )
-        )
-        ql.addWidget(reconf_kwin_btn)
-        ql.addWidget(restart_plasma_btn)
-        lay.addWidget(quick_card)
+        trl.addWidget(btn_tray_now, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(tray_card)
 
         lay.addStretch()
         return self._wrap_scroll(page)
@@ -1726,85 +1910,41 @@ class GlassCenterWindow(QMainWindow):
         lay.setContentsMargins(2, 0, 6, 4)
         lay.setSpacing(14)
 
-        # Status card
-        st_card = QFrame()
-        st_card.setObjectName("GlassCard")
-        stl = QVBoxLayout(st_card)
-        stl.setContentsMargins(16, 14, 16, 14)
-        stl.setSpacing(10)
-
-        head = QHBoxLayout()
-        t = QLabel("Better Blur DX & KWin Durumu")
-        t.setObjectName("SectionTitle")
-        self.blur_badge = QLabel("Kontrol ediliyor...")
-        self.blur_badge.setObjectName("ActiveBadge")
-        head.addWidget(t)
-        head.addStretch()
-        head.addWidget(self.blur_badge)
-        stl.addLayout(head)
-
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
-        grid.setVerticalSpacing(6)
-        self.st_fields = {}
-        rows = [
-            ("kwin", "KWin Sürümü:"),
-            ("mode", "Kurulum Modu:"),
-            ("rpm", "COPR Paketi / ABI:"),
-            ("live", "Canlı Yüklü Efekt:"),
-            ("watch", "Otomatik Güncelleme İzleyici:"),
-        ]
-        for r, (key, label) in enumerate(rows):
-            kl = QLabel(label)
-            kl.setObjectName("MutedText")
-            vl = QLabel("—")
-            vl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.st_fields[key] = vl
-            grid.addWidget(kl, r, 0)
-            grid.addWidget(vl, r, 1)
-        grid.setColumnStretch(1, 1)
-        stl.addLayout(grid)
-
-        act_row = QHBoxLayout()
-        act_row.setSpacing(8)
-        btn_kur = QPushButton("Better Blur DX Kur / Eşitle")
-        btn_kur.setObjectName("PrimaryButton")
-        btn_kur.clicked.connect(lambda: self.run_cmd([find_tool("glass-blur"), "kur"], "Better Blur DX kuruluyor..."))
-
-        btn_gunc = QPushButton("KWin Güncellemesini Eşitle")
-        btn_gunc.clicked.connect(lambda: self.run_cmd([find_tool("glass-blur"), "guncelle"], "Better Blur DX güncelleniyor..."))
-
-        btn_kaldir = QPushButton("Standart Blur'a Dön")
-        btn_kaldir.clicked.connect(self.confirm_remove_blur)
-
-        act_row.addWidget(btn_kur)
-        act_row.addWidget(btn_gunc)
-        act_row.addStretch()
-        act_row.addWidget(btn_kaldir)
-        stl.addLayout(act_row)
-        lay.addWidget(st_card)
-
-        # Intensity & GTK blur controls (Presets + 3 aligned groups + per-row defaults & reset)
+        # 1) Primary Glass Profile & Core Sliders Card (always front-and-center!)
         tune_card = QFrame()
         tune_card.setObjectName("GlassCard")
         tl = QVBoxLayout(tune_card)
         tl.setContentsMargins(16, 14, 16, 14)
-        tl.setSpacing(11)
+        tl.setSpacing(12)
 
         tt_row = QHBoxLayout()
-        tt = QLabel("Cam Yoğunluğu & Buzlu Cam Ayarları")
+        tt = QLabel("Cam Profili & Temel Ayarlar")
         tt.setObjectName("SectionTitle")
         tt_row.addWidget(tt)
+        tt_row.addStretch()
+
+        self.blur_dirty_lbl = QLabel("● Uygulanmamış değişiklik")
+        self.blur_dirty_lbl.setObjectName("DirtyBadge")
+        self.blur_dirty_lbl.setVisible(False)
+        tt_row.addWidget(self.blur_dirty_lbl)
 
         self.preset_active_lbl = QLabel("Etkin: —")
         self.preset_active_lbl.setObjectName("PresetActiveBadge")
         self.preset_active_lbl.setToolTip("Şu anki KWin/Kvantum değerleriyle eşleşen hazır profil")
         tt_row.addWidget(self.preset_active_lbl)
-        tt_row.addStretch()
+        tl.addLayout(tt_row)
+
+        # Dedicated segmented preset bar (active preset always stays visibly selected;
+        # dynamic "Özel" chip appears automatically when values are custom-tuned)
+        preset_frame = QFrame()
+        preset_frame.setObjectName("PresetBar")
+        pr_row = QHBoxLayout(preset_frame)
+        pr_row.setContentsMargins(10, 7, 10, 7)
+        pr_row.setSpacing(6)
 
         preset_lbl = QLabel("Hazır Profil:")
         preset_lbl.setObjectName("MutedText")
-        tt_row.addWidget(preset_lbl)
+        pr_row.addWidget(preset_lbl)
 
         self.preset_buttons = {}
         for p_id, p_label in (
@@ -1819,29 +1959,33 @@ class GlassCenterWindow(QMainWindow):
             pbtn = QPushButton(p_label)
             pbtn.setObjectName("PresetButton")
             pbtn.setCheckable(True)
+            pbtn.setCursor(Qt.CursorShape.PointingHandCursor)
             pbtn.clicked.connect(lambda _c, pid=p_id: self.apply_glass_preset(pid))
             self.preset_buttons[p_id] = pbtn
-            tt_row.addWidget(pbtn)
-        tl.addLayout(tt_row)
+            pr_row.addWidget(pbtn)
+
+        self.custom_preset_btn = QPushButton("Özel")
+        self.custom_preset_btn.setObjectName("PresetButton")
+        self.custom_preset_btn.setCheckable(True)
+        self.custom_preset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.custom_preset_btn.setToolTip(
+            "Ayarlar elle özelleştirildiği için Özel profil etkin. "
+            "Hazır bir profile dönmek için soldaki profillerden birini seçebilirsin."
+        )
+        self.custom_preset_btn.setVisible(False)
+        self.custom_preset_btn.clicked.connect(self._on_custom_preset_clicked)
+        pr_row.addWidget(self.custom_preset_btn)
+        pr_row.addStretch()
+        tl.addWidget(preset_frame)
 
         self._slider_rows = {}
 
-        def add_group_header(text: str, add_sep: bool = True):
-            if add_sep:
-                sep = QFrame()
-                sep.setFrameShape(QFrame.Shape.HLine)
-                sep.setObjectName("SubDivider")
-                tl.addWidget(sep)
-            gl = QLabel(text)
-            gl.setObjectName("GroupSubTitle")
-            tl.addWidget(gl)
-
-        def create_aligned_grid():
+        def create_aligned_grid(parent_lay):
             g = QGridLayout()
             g.setHorizontalSpacing(10)
-            g.setVerticalSpacing(7)
+            g.setVerticalSpacing(8)
             g.setColumnStretch(1, 1)
-            tl.addLayout(g)
+            parent_lay.addLayout(g)
             return g
 
         def add_slider(grid, row, key, label, lo, hi, default_val, is_pct=False):
@@ -1857,13 +2001,13 @@ class GlassCenterWindow(QMainWindow):
             val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
             def_lbl = QLabel(f"(vars. %{default_val})" if is_pct else f"(vars. {default_val})")
-            def_lbl.setObjectName("MutedText")
-            def_lbl.setFixedWidth(84)
+            def_lbl.setObjectName("MutedSmall")
+            def_lbl.setFixedWidth(82)
 
             rst_btn = QPushButton("↺")
             rst_btn.setObjectName("MiniReset")
             rst_btn.setFixedSize(26, 24)
-            rst_btn.setToolTip("Bu ayarı varsayılan değere döndür")
+            rst_btn.setToolTip("Varsayılan değere döndür")
 
             meta = {
                 "slider": slider,
@@ -1878,6 +2022,7 @@ class GlassCenterWindow(QMainWindow):
             def on_change(v, m=meta):
                 m["val_lbl"].setText(f"%{v}" if m["is_pct"] else str(v))
                 m["rst_btn"].setEnabled(v != m["default"])
+                self._on_blur_controls_edited()
 
             slider.valueChanged.connect(on_change)
             rst_btn.clicked.connect(lambda _c, m=meta: m["slider"].setValue(m["default"]))
@@ -1890,70 +2035,20 @@ class GlassCenterWindow(QMainWindow):
             grid.addWidget(rst_btn, row, 4)
             return slider
 
-        # Group 1: Global blur
-        add_group_header("Genel Bulanıklık (Tüm Masaüstü)", add_sep=False)
-        g1 = create_aligned_grid()
-        self.blur_slider = add_slider(g1, 0, "blur", "Bulanıklık Gücü", 1, 15, 15, is_pct=False)
-        self.noise_slider = add_slider(g1, 1, "noise", "Buzlu Kumlanma", 0, 14, 3, is_pct=False)
-
-        # Group 2: KWin Window Opacity Rules
-        add_group_header("Pencere Opaklığı (Sistem & Tarayıcılar)")
-        g2 = create_aligned_grid()
-        self.sys_opa_act_slider = add_slider(g2, 0, "sys_act", "Sistem Uygulamaları — Aktif", 65, 100, 80, is_pct=True)
-        self.sys_opa_inact_slider = add_slider(g2, 1, "sys_inact", "Sistem Uygulamaları — Pasif", 60, 100, 74, is_pct=True)
-        self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Tarayıcılar (Firefox/Chromium) — Aktif", 75, 100, 94, is_pct=True)
-        self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Tarayıcılar (Firefox/Chromium) — Pasif", 70, 100, 88, is_pct=True)
-        brw_hint = QLabel(
-            "Not: %100 yapıldığında tarayıcı şeffaflığı ve cam araç çubuğu tamamen kapanır; sağ tık ve eklenti menüleri her modda opak kalır."
-        )
-        brw_hint.setWordWrap(True)
-        brw_hint.setObjectName("MutedText")
-        tl.addWidget(brw_hint)
-
-        self.chromium_x11_cb = QCheckBox(
-            "Chromium tarayıcılarında cam görünüm — Edge/Chrome XWayland üzerinden "
-            "(Plasma oturumu Wayland kalır)"
-        )
-        self.chromium_x11_cb.setToolTip(
-            "Wayland'de Chromium menü ve eklenti balonları ana pencerenin alt yüzeyi olduğu için "
-            "pencere saydamlığı onları da saydam yapar. Bu seçenek tarayıcıyı XWayland'de başlatır: "
-            "cam görünüm çalışır, balonlar tamamen opak kalır. Geçiş için tarayıcıyı yeniden başlatın."
-        )
-        self.chromium_x11_cb.toggled.connect(self._on_chromium_x11_toggled)
-        tl.addWidget(self.chromium_x11_cb)
-
-        self.extra_opa_act_slider = add_slider(g2, 4, "extra_act", "Ek cam uygulamaları — Aktif", 65, 100, 92, is_pct=True)
-        self.extra_opa_inact_slider = add_slider(g2, 5, "extra_inact", "Ek cam uygulamaları — Pasif", 60, 100, 88, is_pct=True)
-        extra_hint = QLabel(
-            "Uygulamalar sayfasındaki \"Özel Uygulamaya Buzlu Cam Ekle\" listesine yazılan sınıflar bu opaklıkla cam olur "
-            "(ör. ONLYOFFICE, ai.storyteller.artcraft-launcher). %100 yapılırsa o uygulamalar opak kalır."
-        )
-        extra_hint.setWordWrap(True)
-        extra_hint.setObjectName("MutedText")
-        tl.addWidget(extra_hint)
-
-        # Group 3: Kvantum & GTK
-        add_group_header("Kvantum & GTK Uygulamaları")
-        g3 = create_aligned_grid()
-        self.kv_opa_slider = add_slider(g3, 0, "kvantum", "Kvantum (Dolphin, Kate vb.)", 50, 100, 68, is_pct=True)
-
-        self.gtk4_blur_cb = QCheckBox(
-            "GTK4 / Libadwaita cam bulanıklığı (Nautilus, Flatseal, modern GNOME/Flatpak — Firefox'tan bağımsız)"
-        )
-        tl.addWidget(self.gtk4_blur_cb)
-
-        self.gtk3_blur_cb = QCheckBox(
-            "GTK3 cam bulanıklığı (GIMP, Pavucontrol vb. eski GTK3 uygulamaları — menüler opak kalır)"
-        )
-        tl.addWidget(self.gtk3_blur_cb)
+        # Core 3 sliders visible immediately
+        g_core = create_aligned_grid(tl)
+        self.blur_slider = add_slider(g_core, 0, "blur", "Bulanıklık Gücü", 1, 15, 15, is_pct=False)
+        self.noise_slider = add_slider(g_core, 1, "noise", "Buzlu Kumlanma", 0, 14, 3, is_pct=False)
+        self.kv_opa_slider = add_slider(g_core, 2, "kvantum", "Kvantum Pencereleri (Dolphin, Kate)", 50, 100, 68, is_pct=True)
 
         save_row = QHBoxLayout()
-        save_btn = QPushButton("Bulanıklık && Cam Ayarlarını Uygula")
+        save_row.setSpacing(8)
+        save_btn = QPushButton("Cam Ayarlarını Uygula")
         save_btn.setObjectName("PrimaryButton")
         save_btn.setIcon(QIcon.fromTheme("dialog-ok-apply"))
         save_btn.clicked.connect(self.apply_blur_tuning)
 
-        reset_btn = QPushButton("Tümünü Varsayılana Sıfırla")
+        reset_btn = QPushButton("Dengeli Varsayılana Sıfırla")
         reset_btn.setIcon(QIcon.fromTheme("edit-undo"))
         reset_btn.clicked.connect(self.reset_blur_defaults)
 
@@ -1961,48 +2056,126 @@ class GlassCenterWindow(QMainWindow):
         save_row.addWidget(reset_btn)
         save_row.addStretch()
         tl.addLayout(save_row)
-
         lay.addWidget(tune_card)
 
-        # Edge / Chromium glass & popup protection diagnostics card
-        edge_card = QFrame()
-        edge_card.setObjectName("GlassCard")
-        el = QVBoxLayout(edge_card)
-        el.setContentsMargins(16, 14, 16, 14)
-        el.setSpacing(9)
+        # 2) Collapsible Fine-Tuning Drawer (Window Opacities, Browser XWayland & GTK Blur)
+        self.fine_tune_sec = CollapsibleSection(
+            "İnce Ayarlar: Pencere Opaklıkları, Tarayıcı & GTK",
+            summary="—",
+            expanded=False,
+        )
+        fl = self.fine_tune_sec.body_layout
 
-        e_head = QHBoxLayout()
-        et = QLabel("Edge / Chromium Cam & Popup Koruması")
-        et.setObjectName("SectionTitle")
-        self.edge_health_badge = QLabel("Denetleniyor…")
-        self.edge_health_badge.setObjectName("ActiveBadge")
-        e_head.addWidget(et)
-        e_head.addStretch()
-        e_head.addWidget(self.edge_health_badge)
-        el.addLayout(e_head)
+        fl_sub1 = QLabel("Pencere Opaklığı (KWin Kuralları)")
+        fl_sub1.setObjectName("GroupSubTitle")
+        fl.addWidget(fl_sub1)
+
+        g2 = create_aligned_grid(fl)
+        self.sys_opa_act_slider = add_slider(g2, 0, "sys_act", "Sistem Uygulamaları — Aktif", 65, 100, 80, is_pct=True)
+        self.sys_opa_inact_slider = add_slider(g2, 1, "sys_inact", "Sistem Uygulamaları — Pasif", 60, 100, 74, is_pct=True)
+        self.brw_opa_act_slider = add_slider(g2, 2, "brw_act", "Tarayıcılar — Aktif", 75, 100, 94, is_pct=True)
+        self.brw_opa_inact_slider = add_slider(g2, 3, "brw_inact", "Tarayıcılar — Pasif", 70, 100, 88, is_pct=True)
+        self.extra_opa_act_slider = add_slider(g2, 4, "extra_act", "Ek Cam Uygulamaları — Aktif", 65, 100, 92, is_pct=True)
+        self.extra_opa_inact_slider = add_slider(g2, 5, "extra_inact", "Ek Cam Uygulamaları — Pasif", 60, 100, 88, is_pct=True)
+
+        sep_ft = QFrame()
+        sep_ft.setFrameShape(QFrame.Shape.HLine)
+        sep_ft.setObjectName("SubDivider")
+        fl.addWidget(sep_ft)
+
+        fl_sub2 = QLabel("Tarayıcı & GTK Cam Katmanı")
+        fl_sub2.setObjectName("GroupSubTitle")
+        fl.addWidget(fl_sub2)
+
+        self.chromium_x11_cb = QCheckBox(
+            "Edge / Chrome cam görünümü (XWayland; eklenti balonları %100 opak korunur)"
+        )
+        self.chromium_x11_cb.setToolTip(
+            "Chromium tabanlı tarayıcıları XWayland üzerinde başlatır; ana pencere cam olurken "
+            "sağ tık menüleri ve eklenti balonları KWin popup kuralıyla %100 opak kalır."
+        )
+        self.chromium_x11_cb.toggled.connect(self._on_chromium_x11_toggled)
+        fl.addWidget(self.chromium_x11_cb)
+
+        self.gtk4_blur_cb = QCheckBox("GTK4 / Libadwaita cam bulanıklığı (Nautilus, Flatseal vb.)")
+        self.gtk4_blur_cb.toggled.connect(lambda _c: self._on_blur_controls_edited())
+        fl.addWidget(self.gtk4_blur_cb)
+
+        self.gtk3_blur_cb = QCheckBox("GTK3 cam bulanıklığı (GIMP, Pavucontrol vb.)")
+        self.gtk3_blur_cb.toggled.connect(lambda _c: self._on_blur_controls_edited())
+        fl.addWidget(self.gtk3_blur_cb)
+
+        lay.addWidget(self.fine_tune_sec)
+
+        # 3) Collapsible Better Blur DX & Edge Diagnostics Drawer (hidden unless expanded or unhealthy)
+        self.blur_tech_sec = CollapsibleSection(
+            "Better Blur DX & Edge Koruması (Teknik Durum)",
+            summary="Denetleniyor…",
+            expanded=False,
+        )
+        stl = self.blur_tech_sec.body_layout
+
+        badge_row = QHBoxLayout()
+        self.blur_badge = QLabel("Kontrol ediliyor...")
+        self.blur_badge.setObjectName("ActiveBadge")
+        self.edge_health_badge = QLabel("Edge: —")
+        self.edge_health_badge.setObjectName("PresetActiveBadge")
+        badge_row.addWidget(self.blur_badge)
+        badge_row.addWidget(self.edge_health_badge)
+        badge_row.addStretch()
+        stl.addLayout(badge_row)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(5)
+        self.st_fields = {}
+        rows = [
+            ("kwin", "KWin Sürümü:"),
+            ("mode", "Kurulum Modu:"),
+            ("rpm", "COPR Paketi / ABI:"),
+            ("live", "Canlı Yüklü Efekt:"),
+            ("watch", "Otomatik İzleyici:"),
+        ]
+        for r, (key, label) in enumerate(rows):
+            kl = QLabel(label)
+            kl.setObjectName("MutedSmall")
+            vl = QLabel("—")
+            vl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.st_fields[key] = vl
+            grid.addWidget(kl, r, 0)
+            grid.addWidget(vl, r, 1)
+        grid.setColumnStretch(1, 1)
+        stl.addLayout(grid)
 
         self.edge_diag_lbl = QLabel("Edge başlatıcısı ve KWin popup kuralları denetleniyor…")
         self.edge_diag_lbl.setWordWrap(True)
-        self.edge_diag_lbl.setObjectName("MutedText")
-        el.addWidget(self.edge_diag_lbl)
+        self.edge_diag_lbl.setObjectName("MutedSmall")
+        stl.addWidget(self.edge_diag_lbl)
 
-        e_btns = QHBoxLayout()
-        e_btns.setSpacing(8)
-        btn_edge_fix = QPushButton("Edge Kurallarını && Başlatıcıyı Onar")
-        btn_edge_fix.setObjectName("PrimaryButton")
+        act_row = QHBoxLayout()
+        act_row.setSpacing(8)
+        btn_kur = QPushButton("Better Blur DX Kur / Eşitle")
+        btn_kur.setObjectName("PrimaryButton")
+        btn_kur.clicked.connect(lambda: self.run_cmd([find_tool("glass-blur"), "kur"], "Better Blur DX kuruluyor..."))
+
+        btn_gunc = QPushButton("KWin Eşitle")
+        btn_gunc.clicked.connect(lambda: self.run_cmd([find_tool("glass-blur"), "guncelle"], "Better Blur DX güncelleniyor..."))
+
+        btn_edge_fix = QPushButton("Edge Kurallarını Onar")
         btn_edge_fix.setIcon(QIcon.fromTheme("tools-wizard"))
         btn_edge_fix.clicked.connect(self.repair_edge_glass)
 
-        btn_edge_theme = QPushButton("Mavi Tema Sıfırlanmasını Düzelt")
-        btn_edge_theme.setIcon(QIcon.fromTheme("preferences-desktop-color"))
-        btn_edge_theme.setToolTip("Edge Preferences içindeki follows_system_colors bayrağını kapatır")
-        btn_edge_theme.clicked.connect(self.repair_edge_theme_reset)
+        btn_kaldir = QPushButton("Standart Blur'a Dön")
+        btn_kaldir.setObjectName("DangerButton")
+        btn_kaldir.clicked.connect(self.confirm_remove_blur)
 
-        e_btns.addWidget(btn_edge_fix)
-        e_btns.addWidget(btn_edge_theme)
-        e_btns.addStretch()
-        el.addLayout(e_btns)
-        lay.addWidget(edge_card)
+        act_row.addWidget(btn_kur)
+        act_row.addWidget(btn_gunc)
+        act_row.addWidget(btn_edge_fix)
+        act_row.addStretch()
+        act_row.addWidget(btn_kaldir)
+        stl.addLayout(act_row)
+        lay.addWidget(self.blur_tech_sec)
 
         lay.addStretch()
         return self._wrap_scroll(page)
@@ -2013,30 +2186,29 @@ class GlassCenterWindow(QMainWindow):
         lay.setContentsMargins(2, 0, 6, 4)
         lay.setSpacing(14)
 
-        # Add custom GTK / Flatpak / Electron app card
+        # 1) Add & Manage Custom Glass Apps
         add_card = QFrame()
         add_card.setObjectName("GlassCard")
         al = QVBoxLayout(add_card)
         al.setContentsMargins(16, 14, 16, 14)
         al.setSpacing(10)
 
-        t = QLabel("Özel Uygulamaya Buzlu Cam Ekle (GTK / Flatpak / Diğer)")
+        t = QLabel("Özel Uygulamaya Buzlu Cam Ekle")
         t.setObjectName("SectionTitle")
         al.addWidget(t)
 
         desc = QLabel(
-            "Listede olmayan bir uygulamanın pencere sınıfını (wmclass) yazabilir veya doğrudan "
-            "\"Pencereye Tıklayıp Seç\" ile açık bir pencereye tıklayarak otomatik ekleyebilirsin. "
-            "Buraya eklenen sınıflar hem bulanıklaştırılır hem de \"Pencere Opaklığı\" bölümündeki "
-            "\"Ek cam uygulamaları\" değeriyle saydam yapılır."
+            "Açık bir pencereye tıklayarak veya sınıf adını (wmclass) yazarak ekle; eklenen uygulamalar "
+            "Buzlu Cam → İnce Ayarlar bölümündeki Ek Cam opaklığıyla saydamlaşır."
         )
         desc.setWordWrap(True)
-        desc.setObjectName("MutedText")
+        desc.setObjectName("MutedSmall")
         al.addWidget(desc)
 
         in_row = QHBoxLayout()
+        in_row.setSpacing(8)
         self.cls_input = QLineEdit()
-        self.cls_input.setPlaceholderText("Örnek: com.github.tchx84.Flatseal veya org.gnome.Nautilus")
+        self.cls_input.setPlaceholderText("Örnek: com.github.tchx84.Flatseal")
         add_btn = QPushButton("Ekle")
         add_btn.setObjectName("PrimaryButton")
         add_btn.setIcon(QIcon.fromTheme("list-add"))
@@ -2051,9 +2223,8 @@ class GlassCenterWindow(QMainWindow):
         in_row.addWidget(pick_btn)
         al.addLayout(in_row)
 
-        al.addWidget(QLabel("Eklediğin Özel Sınıflar:"))
         self.extra_list = QListWidget()
-        self.extra_list.setFixedHeight(110)
+        self.extra_list.setMinimumHeight(130)
         al.addWidget(self.extra_list)
 
         rem_row = QHBoxLayout()
@@ -2065,30 +2236,25 @@ class GlassCenterWindow(QMainWindow):
         al.addLayout(rem_row)
         lay.addWidget(add_card)
 
-        # Active Better Blur DX window classes overview
-        all_card = QFrame()
-        all_card.setObjectName("GlassCard")
-        bl = QVBoxLayout(all_card)
-        bl.setContentsMargins(16, 14, 16, 14)
-        bl.setSpacing(8)
+        # 2) Collapsible full class list (kept tidy by default!)
+        self.all_classes_sec = CollapsibleSection(
+            "Tüm Aktif Better Blur DX Pencere Sınıfları",
+            summary="0 sınıf",
+            expanded=False,
+        )
+        bl = self.all_classes_sec.body_layout
 
-        bh = QHBoxLayout()
-        bt = QLabel("Aktif Better Blur DX Pencere Sınıfları")
-        bt.setObjectName("SectionTitle")
         self.filter_input = QLineEdit()
         self.filter_input.setPlaceholderText("Sınıf ara...")
-        self.filter_input.setFixedWidth(210)
         self.filter_input.textChanged.connect(self._filter_classes)
-        bh.addWidget(bt)
-        bh.addStretch()
-        bh.addWidget(self.filter_input)
-        bl.addLayout(bh)
+        bl.addWidget(self.filter_input)
 
         self.all_classes_list = QListWidget()
-        self.all_classes_list.setMinimumHeight(150)
+        self.all_classes_list.setMinimumHeight(170)
         bl.addWidget(self.all_classes_list)
 
-        lay.addWidget(all_card, 1)
+        lay.addWidget(self.all_classes_sec)
+        lay.addStretch()
         return self._wrap_scroll(page)
 
     def _build_updates_page(self) -> QWidget:
@@ -2097,34 +2263,154 @@ class GlassCenterWindow(QMainWindow):
         lay.setContentsMargins(2, 0, 6, 4)
         lay.setSpacing(14)
 
-        # 1) KWin Update & Auto-Rebuild Card
-        k_card = QFrame()
-        k_card.setObjectName("GlassCard")
-        kl = QVBoxLayout(k_card)
-        kl.setContentsMargins(16, 14, 16, 14)
-        kl.setSpacing(10)
+        self.upd_fields = {}
+
+        # 1) Glass Theme GitHub Updates Card (primary card on this tab!)
+        g_card = QFrame()
+        g_card.setObjectName("GlassCard")
+        gl = QVBoxLayout(g_card)
+        gl.setContentsMargins(16, 14, 16, 14)
+        gl.setSpacing(10)
+
+        gh = QHBoxLayout()
+        gt = QLabel("Glass Tema Güncellemeleri (GitHub)")
+        gt.setObjectName("SectionTitle")
+        self.repo_badge = QLabel("Denetleniyor...")
+        self.repo_badge.setObjectName("ActiveBadge")
+        gh.addWidget(gt)
+        gh.addStretch()
+        gh.addWidget(self.repo_badge)
+        gl.addLayout(gh)
+
+        ggrid = QGridLayout()
+        ggrid.setHorizontalSpacing(18)
+        ggrid.setVerticalSpacing(5)
+        for r, (key, label) in enumerate([
+            ("local_ver", "Yerel Sürüm:"),
+            ("remote_ver", "GitHub Son Sürüm:"),
+            ("repo_path", "Yerel Depo:"),
+        ]):
+            lbl = QLabel(label)
+            lbl.setObjectName("MutedSmall")
+            val = QLabel("—")
+            val.setWordWrap(True)
+            self.upd_fields[key] = val
+            ggrid.addWidget(lbl, r, 0)
+            ggrid.addWidget(val, r, 1)
+        ggrid.setColumnStretch(1, 1)
+        gl.addLayout(ggrid)
+
+        self.upd_timer_cb = QCheckBox("Yeni güncelleme çıktığında masaüstü bildirimi gönder")
+        self.upd_timer_cb.toggled.connect(self.toggle_update_timer)
+        gl.addWidget(self.upd_timer_cb)
+
+        grow = QHBoxLayout()
+        grow.setSpacing(8)
+        self.btn_pull_update = QPushButton("GitHub'dan Güncelle ve Uygula")
+        self.btn_pull_update.setObjectName("PrimaryButton")
+        self.btn_pull_update.setIcon(QIcon.fromTheme("system-software-update"))
+        self.btn_pull_update.clicked.connect(self.update_theme_from_github)
+
+        btn_chk = QPushButton("Şimdi Denetle")
+        btn_chk.setIcon(QIcon.fromTheme("view-refresh"))
+        btn_chk.clicked.connect(self.check_updates_async)
+
+        grow.addWidget(self.btn_pull_update)
+        grow.addWidget(btn_chk)
+        grow.addStretch()
+        gl.addLayout(grow)
+        lay.addWidget(g_card)
+
+        # 2) Quick Desktop Controls, Session & Backup Card
+        bk_card = QFrame()
+        bk_card.setObjectName("GlassCard")
+        bkl = QVBoxLayout(bk_card)
+        bkl.setContentsMargins(16, 14, 16, 14)
+        bkl.setSpacing(10)
+
+        bkt = QLabel("Masaüstü İşlemleri, Yedekleme & Geri Dönüş")
+        bkt.setObjectName("SectionTitle")
+        bkl.addWidget(bkt)
+
+        self.confirm_logout_cb = QCheckBox("Kapat / Yeniden Başlat işlemlerinde Glass onay ekranını göster")
+        self.confirm_logout_cb.toggled.connect(self.toggle_confirm_logout)
+        bkl.addWidget(self.confirm_logout_cb)
+
+        q_row1 = QHBoxLayout()
+        q_row1.setSpacing(8)
+        reconf_kwin_btn = QPushButton("KWin'i Yenile")
+        reconf_kwin_btn.setIcon(QIcon.fromTheme("preferences-system-windows"))
+        reconf_kwin_btn.clicked.connect(
+            lambda: self.run_cmd(
+                ["busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure"],
+                "KWin yeniden yapılandırılıyor...",
+            )
+        )
+        restart_plasma_btn = QPushButton("Plasma'yı Yenile")
+        restart_plasma_btn.setIcon(QIcon.fromTheme("system-reboot"))
+        restart_plasma_btn.clicked.connect(
+            lambda: self.run_cmd(
+                ["systemctl", "--user", "restart", "plasma-plasmashell.service"],
+                "Plasma yeniden başlatılıyor...",
+            )
+        )
+        btn_preview_logout = QPushButton("Onay Ekranı Önizle")
+        btn_preview_logout.setIcon(QIcon.fromTheme("view-preview"))
+        btn_preview_logout.clicked.connect(self.preview_logout_screen)
+
+        btn_backup = QPushButton("Ayarları Yedekle")
+        btn_backup.setIcon(QIcon.fromTheme("document-save-as"))
+        btn_backup.clicked.connect(self.backup_kde_settings)
+
+        q_row1.addWidget(reconf_kwin_btn)
+        q_row1.addWidget(restart_plasma_btn)
+        q_row1.addWidget(btn_preview_logout)
+        q_row1.addWidget(btn_backup)
+        q_row1.addStretch()
+        bkl.addLayout(q_row1)
+
+        q_row2 = QHBoxLayout()
+        q_row2.setSpacing(8)
+        btn_logout = QPushButton("Oturumu Kapat")
+        btn_logout.setIcon(QIcon.fromTheme("system-log-out"))
+        btn_logout.clicked.connect(self.confirm_logout)
+
+        btn_breeze = QPushButton("Standart KDE Breeze'e Dön")
+        btn_breeze.setObjectName("DangerButton")
+        btn_breeze.setIcon(QIcon.fromTheme("edit-undo"))
+        btn_breeze.clicked.connect(self.confirm_restore_breeze)
+
+        q_row2.addWidget(btn_logout)
+        q_row2.addStretch()
+        q_row2.addWidget(btn_breeze)
+        bkl.addLayout(q_row2)
+        lay.addWidget(bk_card)
+
+        # 3) Collapsible KWin Update & Auto-Rebuild Section
+        self.kwin_maint_sec = CollapsibleSection(
+            "KWin İzleyici & Better Blur DX Derleme",
+            summary="Denetleniyor…",
+            expanded=False,
+        )
+        kl = self.kwin_maint_sec.body_layout
 
         kh = QHBoxLayout()
-        kt = QLabel("KWin Güncelleme İzleyicisi & Doğrulanmış Derleme")
-        kt.setObjectName("SectionTitle")
         self.kwin_sync_badge = QLabel("Kontrol ediliyor...")
         self.kwin_sync_badge.setObjectName("ActiveBadge")
-        kh.addWidget(kt)
-        kh.addStretch()
         kh.addWidget(self.kwin_sync_badge)
+        kh.addStretch()
         kl.addLayout(kh)
 
         kgrid = QGridLayout()
         kgrid.setHorizontalSpacing(18)
-        kgrid.setVerticalSpacing(6)
-        self.upd_fields = {}
+        kgrid.setVerticalSpacing(5)
         for r, (key, label) in enumerate([
             ("kwin_cmp", "Kurulu / Kayıtlı KWin:"),
-            ("kwin_dnf", "Bekleyen KWin Güncellemesi:"),
-            ("build_ready", "Derleme Bağımlılıkları:"),
+            ("kwin_dnf", "Bekleyen Güncelleme:"),
+            ("build_ready", "Derleme Paketleri:"),
         ]):
             lbl = QLabel(label)
-            lbl.setObjectName("MutedText")
+            lbl.setObjectName("MutedSmall")
             val = QLabel("—")
             self.upd_fields[key] = val
             kgrid.addWidget(lbl, r, 0)
@@ -2132,69 +2418,55 @@ class GlassCenterWindow(QMainWindow):
         kgrid.setColumnStretch(1, 1)
         kl.addLayout(kgrid)
 
-        self.kwin_watch_cb = QCheckBox(
-            "KWin güncellendiğinde arka planda kontrol et ve bildirim gönder; kaynağı kendiliğinden derleme (glass-blur-watch.path)"
-        )
+        self.kwin_watch_cb = QCheckBox("KWin güncellendiğinde arka planda denetle ve bildir")
         self.kwin_watch_cb.toggled.connect(self.toggle_kwin_watcher)
         kl.addWidget(self.kwin_watch_cb)
 
         krow1 = QHBoxLayout()
         krow1.setSpacing(8)
-        btn_check_kwin = QPushButton("Şimdi KWin Kontrolü Yap")
-        btn_check_kwin.clicked.connect(
-            lambda: self.run_cmd([find_tool("glass-blur"), "kontrol"], "KWin sürüm kontrolü yapılıyor...")
-        )
-        btn_sync_kwin = QPushButton("KWin Güncellemesini Eşitle")
+        btn_sync_kwin = QPushButton("KWin ile Eşitle")
         btn_sync_kwin.setObjectName("PrimaryButton")
         btn_sync_kwin.clicked.connect(
             lambda: self.run_cmd([find_tool("glass-blur"), "guncelle"], "Better Blur DX KWin ile eşitleniyor...")
         )
-        btn_src_build = QPushButton("Kaynaktan Zorla Derle")
+        btn_check_kwin = QPushButton("Kontrol Et")
+        btn_check_kwin.clicked.connect(
+            lambda: self.run_cmd([find_tool("glass-blur"), "kontrol"], "KWin sürüm kontrolü yapılıyor...")
+        )
+        btn_src_build = QPushButton("Kaynaktan Derle")
         btn_src_build.clicked.connect(
             lambda: self.run_cmd([find_tool("glass-blur"), "kur", "--kaynak"], "Better Blur DX kaynaktan derleniyor...")
         )
-        krow1.addWidget(btn_sync_kwin)
-        krow1.addWidget(btn_check_kwin)
-        krow1.addWidget(btn_src_build)
-        krow1.addStretch()
-        kl.addLayout(krow1)
-
-        krow2 = QHBoxLayout()
-        krow2.setSpacing(8)
-        btn_prep = QPushButton("Derleme Bağımlılıklarını Kur (kwin-devel)")
+        btn_prep = QPushButton("Derleme Paketleri")
         btn_prep.clicked.connect(
             lambda: self.run_cmd([find_tool("glass-blur"), "derleme-hazirla"], "Derleme paketleri kuruluyor...")
         )
-        btn_blog = QPushButton("Son Derleme Günlüğü")
+        btn_blog = QPushButton("Derleme Günlüğü")
         btn_blog.clicked.connect(self.show_autobuild_log)
-        krow2.addWidget(btn_prep)
-        krow2.addWidget(btn_blog)
-        krow2.addStretch()
-        kl.addLayout(krow2)
-        lay.addWidget(k_card)
+        for b in (btn_sync_kwin, btn_check_kwin, btn_src_build, btn_prep, btn_blog):
+            krow1.addWidget(b)
+        krow1.addStretch()
+        kl.addLayout(krow1)
+        lay.addWidget(self.kwin_maint_sec)
 
-        # 1b) Sistem Bağımlılıkları — otomatik tespit + uygulama içinden kurulum
-        dep_card = QFrame()
-        dep_card.setObjectName("GlassCard")
-        dl = QVBoxLayout(dep_card)
-        dl.setContentsMargins(16, 14, 16, 14)
-        dl.setSpacing(10)
+        # 4) Collapsible System Dependencies Scanner (scans automatically on first expand)
+        self.deps_sec = CollapsibleSection(
+            "Sistem Bağımlılıkları Taraması",
+            summary="Açmak için tıkla",
+            expanded=False,
+        )
+        self.deps_sec.toggled.connect(self._on_deps_sec_toggled)
+        dl = self.deps_sec.body_layout
 
         dh = QHBoxLayout()
-        dt = QLabel("Sistem Bağımlılıkları (otomatik tarama)")
-        dt.setObjectName("SectionTitle")
         self.dep_badge = QLabel("Taranmadı")
         self.dep_badge.setObjectName("ActiveBadge")
-        dh.addWidget(dt)
-        dh.addStretch()
         dh.addWidget(self.dep_badge)
+        dh.addStretch()
         dl.addLayout(dh)
 
-        self.dep_hint = QLabel(
-            "Eksik RPM paketleri, eksik QML modülleri ve gerekli araçlar sistemden okunur. "
-            "Tarama hiçbir şey kurmaz; kurulum yalnız “Eksikleri Kur” ile, yetki sorularak yapılır."
-        )
-        self.dep_hint.setObjectName("MutedText")
+        self.dep_hint = QLabel("Eksik RPM paketleri, QML modülleri ve araçlar salt okunur taranır.")
+        self.dep_hint.setObjectName("MutedSmall")
         self.dep_hint.setWordWrap(True)
         dl.addWidget(self.dep_hint)
 
@@ -2204,7 +2476,7 @@ class GlassCenterWindow(QMainWindow):
         self.dep_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.dep_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.dep_table.setAlternatingRowColors(True)
-        self.dep_table.setMinimumHeight(200)
+        self.dep_table.setMinimumHeight(180)
         dep_head = self.dep_table.horizontalHeader()
         dep_head.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         dep_head.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
@@ -2215,7 +2487,7 @@ class GlassCenterWindow(QMainWindow):
 
         dep_row = QHBoxLayout()
         dep_row.setSpacing(8)
-        btn_dep_scan = QPushButton("Bağımlılıkları Yeniden Tara")
+        btn_dep_scan = QPushButton("Yeniden Tara")
         btn_dep_scan.setIcon(QIcon.fromTheme("view-refresh"))
         btn_dep_scan.clicked.connect(self.scan_dependencies)
         self.btn_dep_install = QPushButton("Eksikleri Kur")
@@ -2227,125 +2499,25 @@ class GlassCenterWindow(QMainWindow):
         dep_row.addWidget(self.btn_dep_install)
         dep_row.addStretch()
         dl.addLayout(dep_row)
-        lay.addWidget(dep_card)
-
-        # 2) Glass Theme GitHub Updates Card
-        g_card = QFrame()
-        g_card.setObjectName("GlassCard")
-        gl = QVBoxLayout(g_card)
-        gl.setContentsMargins(16, 14, 16, 14)
-        gl.setSpacing(10)
-
-        gh = QHBoxLayout()
-        gt = QLabel("Glass Tema & Arayüz Güncellemeleri (GitHub)")
-        gt.setObjectName("SectionTitle")
-        self.repo_badge = QLabel("Denetleniyor...")
-        self.repo_badge.setObjectName("ActiveBadge")
-        gh.addWidget(gt)
-        gh.addStretch()
-        gh.addWidget(self.repo_badge)
-        gl.addLayout(gh)
-
-        ggrid = QGridLayout()
-        ggrid.setHorizontalSpacing(18)
-        ggrid.setVerticalSpacing(6)
-        for r, (key, label) in enumerate([
-            ("local_ver", "Yerel Sürüm:"),
-            ("remote_ver", "GitHub Son Sürüm:"),
-            ("repo_path", "Yerel Depo Yolu:"),
-        ]):
-            lbl = QLabel(label)
-            lbl.setObjectName("MutedText")
-            val = QLabel("—")
-            val.setWordWrap(True)
-            self.upd_fields[key] = val
-            ggrid.addWidget(lbl, r, 0)
-            ggrid.addWidget(val, r, 1)
-        ggrid.setColumnStretch(1, 1)
-        gl.addLayout(ggrid)
-
-        self.upd_timer_cb = QCheckBox(
-            "Yeni tema/KWin güncellemesi çıktığında masaüstü bildirimi gönder (glass-update-check.timer)"
-        )
-        self.upd_timer_cb.toggled.connect(self.toggle_update_timer)
-        gl.addWidget(self.upd_timer_cb)
-
-        self.confirm_logout_cb = QCheckBox(
-            "Kapat / Yeniden Başlat işlemlerinde Glass onay ekranını göster (confirmLogout)"
-        )
-        self.confirm_logout_cb.toggled.connect(self.toggle_confirm_logout)
-        gl.addWidget(self.confirm_logout_cb)
-
-        grow = QHBoxLayout()
-        grow.setSpacing(8)
-        btn_chk = QPushButton("Güncellemeleri Şimdi Denetle")
-        btn_chk.setIcon(QIcon.fromTheme("view-refresh"))
-        btn_chk.clicked.connect(self.check_updates_async)
-
-        self.btn_pull_update = QPushButton("GitHub'dan Güncelle ve Uygula")
-        self.btn_pull_update.setObjectName("PrimaryButton")
-        self.btn_pull_update.setIcon(QIcon.fromTheme("system-software-update"))
-        self.btn_pull_update.clicked.connect(self.update_theme_from_github)
-
-        btn_preview_logout = QPushButton("Onay Ekranını Önizle")
-        btn_preview_logout.setIcon(QIcon.fromTheme("view-preview"))
-        btn_preview_logout.clicked.connect(self.preview_logout_screen)
-
-        btn_logout = QPushButton("Oturumu Kapat")
-        btn_logout.setIcon(QIcon.fromTheme("system-log-out"))
-        btn_logout.clicked.connect(self.confirm_logout)
-
-        grow.addWidget(btn_chk)
-        grow.addWidget(self.btn_pull_update)
-        grow.addStretch()
-        grow.addWidget(btn_preview_logout)
-        grow.addWidget(btn_logout)
-        gl.addLayout(grow)
-        lay.addWidget(g_card)
-
-        # 3) Backup & Safe Rollback to Stock Breeze Card
-        bk_card = QFrame()
-        bk_card.setObjectName("GlassCard")
-        bkl = QVBoxLayout(bk_card)
-        bkl.setContentsMargins(16, 14, 16, 14)
-        bkl.setSpacing(8)
-        bkt = QLabel("Yedekleme & Güvenli Geri Dönüş")
-        bkt.setObjectName("SectionTitle")
-        bkl.addWidget(bkt)
-        bkd = QLabel(
-            "Mevcut tüm KDE/Glass ayarlarını tek tıkla ev dizinine arşivleyebilir veya istersen standart KDE Breeze görünümüne güvenle dönebilirsin."
-        )
-        bkd.setWordWrap(True)
-        bkd.setObjectName("MutedText")
-        bkl.addWidget(bkd)
-
-        bk_row = QHBoxLayout()
-        bk_row.setSpacing(8)
-        btn_backup = QPushButton("KDE Ayarlarını Şimdi Yedekle")
-        btn_backup.setIcon(QIcon.fromTheme("document-save-as"))
-        btn_backup.clicked.connect(self.backup_kde_settings)
-
-        btn_breeze = QPushButton("Standart KDE Breeze'e Dön")
-        btn_breeze.setIcon(QIcon.fromTheme("edit-undo"))
-        btn_breeze.clicked.connect(self.confirm_restore_breeze)
-
-        bk_row.addWidget(btn_backup)
-        bk_row.addStretch()
-        bk_row.addWidget(btn_breeze)
-        bkl.addLayout(bk_row)
-        lay.addWidget(bk_card)
+        lay.addWidget(self.deps_sec)
 
         lay.addStretch()
         return self._wrap_scroll(page)
+
+    def _on_deps_sec_toggled(self, expanded: bool):
+        if expanded and not self._deps_autoscanned:
+            self._deps_autoscanned = True
+            QTimer.singleShot(120, self.scan_dependencies)
 
     def _switch_page(self, index: int):
         self.pages.setCurrentIndex(index)
         for i, btn in enumerate(self.nav_buttons):
             btn.setChecked(i == index)
-        if index == 3 and not self._deps_autoscanned:
-            self._deps_autoscanned = True
-            QTimer.singleShot(250, self.scan_dependencies)
-        if index == 4:
+        if 0 <= index < len(self._page_meta):
+            title, sub = self._page_meta[index]
+            self.page_title_lbl.setText(title)
+            self.page_sub_lbl.setText(sub)
+        if index == 5:
             self._refresh_about()
 
     def _open_url(self, url: str):
@@ -2368,7 +2540,7 @@ class GlassCenterWindow(QMainWindow):
         self.about_fields["konum"].setToolTip(app_path)
         self.about_fields["profil"].setText(detect_active_mode())
         if hasattr(self, "version_badge"):
-            self.version_badge.setText(app_version_label())
+            self.version_badge.setText(f"v{app_version_label()}")
 
     def _build_about_page(self) -> QWidget:
         page = QWidget()
@@ -2557,6 +2729,19 @@ class GlassCenterWindow(QMainWindow):
         ac = QColor(accent)
         alert_bg = f"rgba({ac.red()}, {ac.green()}, {ac.blue()}, 0.16)"
         nav_active_bg = f"rgba({ac.red()}, {ac.green()}, {ac.blue()}, {0.26 if is_dark else 0.20})"
+        sel_tint_bg = f"rgba({ac.red()}, {ac.green()}, {ac.blue()}, {0.28 if is_dark else 0.22})"
+        btn_bg = "rgba(255, 255, 255, 0.07)" if is_dark else "rgba(255, 255, 255, 0.72)"
+        btn_hover = "rgba(255, 255, 255, 0.13)" if is_dark else "rgba(255, 255, 255, 0.94)"
+        btn_press = "rgba(255, 255, 255, 0.04)" if is_dark else "rgba(29, 35, 43, 0.08)"
+        preset_bar_bg = "rgba(0, 0, 0, 0.16)" if is_dark else "rgba(29, 35, 43, 0.05)"
+        warn_bg = "rgba(230, 165, 65, 0.18)" if is_dark else "rgba(217, 130, 35, 0.14)"
+        warn_border = "rgba(235, 175, 75, 0.52)" if is_dark else "rgba(196, 114, 24, 0.42)"
+        warn_fg = "#f4c97a" if is_dark else "#8c4d08"
+        danger_bg = "rgba(218, 68, 83, 0.14)" if is_dark else "rgba(218, 68, 83, 0.08)"
+        danger_hover = "rgba(218, 68, 83, 0.26)" if is_dark else "rgba(218, 68, 83, 0.16)"
+        danger_border = "rgba(235, 95, 110, 0.48)" if is_dark else "rgba(198, 48, 62, 0.36)"
+        danger_fg = "#ff9ba5" if is_dark else "#a82433"
+        scroll_col = "rgba(238, 242, 246, 0.24)" if is_dark else "rgba(29, 35, 43, 0.22)"
         check_svg = self._ensure_check_icon(accent_fg)
 
         if hasattr(self, "sel_preview"):
@@ -2564,65 +2749,131 @@ class GlassCenterWindow(QMainWindow):
 
         self.setStyleSheet(
             f"""
-            QLabel#AppTitle {{ font-size: 15pt; font-weight: 700; color: {fg}; }}
-            QLabel#SectionTitle {{ font-size: 11pt; font-weight: 600; color: {fg}; }}
-            QLabel#CardTitle {{ font-size: 10pt; font-weight: 600; color: {fg}; }}
-            QLabel#GroupSubTitle {{ font-size: 9.5pt; font-weight: 700; color: {accent}; padding-top: 2px; }}
-            QLabel#MutedText {{ font-size: 9.5pt; color: {muted}; }}
-            QLabel#StatusPill {{
-                background: {card_bg};
+            QLabel {{ color: {fg}; }}
+            QLabel#AppTitle {{ font-size: 14.5pt; font-weight: 700; color: {fg}; }}
+            QLabel#BrandTitle {{ font-size: 11.5pt; font-weight: 700; color: {fg}; }}
+            QLabel#SectionTitle {{ font-size: 10.5pt; font-weight: 600; color: {fg}; }}
+            QLabel#CardTitle {{ font-size: 9.8pt; font-weight: 600; color: {fg}; }}
+            QLabel#GroupSubTitle {{ font-size: 9.2pt; font-weight: 700; color: {accent}; padding-top: 2px; }}
+            QLabel#NavGroupLabel {{
+                font-size: 7.8pt;
+                font-weight: 700;
+                letter-spacing: 0.6px;
+                color: {muted};
+                padding: 4px 8px 2px 8px;
+            }}
+            QLabel#MutedText {{ font-size: 9.3pt; color: {muted}; }}
+            QLabel#MutedSmall {{ font-size: 8.6pt; color: {muted}; }}
+            QLabel#SideSummaryLine {{ font-size: 8.8pt; font-weight: 600; color: {fg}; }}
+            QFrame#SideSummary {{
+                background: {preset_bar_bg};
                 border: 1px solid {border};
+                border-radius: 8px;
+            }}
+            QPushButton#CollapseHeader {{
+                background: transparent;
+                border: none;
                 border-radius: 10px;
-                padding: 2px 10px;
-                font-size: 8.8pt;
+                min-height: 40px;
+                padding: 0;
+                text-align: left;
+            }}
+            QPushButton#CollapseHeader:hover {{
+                background: {preset_bar_bg};
+                border: none;
+            }}
+            QPushButton#DangerButton {{
+                background: {danger_bg};
+                border: 1px solid {danger_border};
+                color: {danger_fg};
+                border-radius: 7px;
+                padding: 5px 11px;
+                min-height: 26px;
                 font-weight: 600;
-                color: {fg};
+            }}
+            QPushButton#DangerButton:hover {{
+                background: {danger_hover};
+                border: 1px solid {danger_fg};
+            }}
+            QLabel#DirtyBadge {{
+                background: {warn_bg};
+                border: 1px solid {warn_border};
+                border-radius: 7px;
+                padding: 2px 8px;
+                font-size: 8.6pt;
+                font-weight: 600;
+                color: {warn_fg};
             }}
             QFrame#SubDivider {{ color: {border}; max-height: 1px; background: {border}; border: none; }}
+            QFrame#PresetBar {{
+                background: {preset_bar_bg};
+                border: 1px solid {border};
+                border-radius: 9px;
+            }}
             QPushButton {{
+                background: {btn_bg};
+                border: 1px solid {border};
+                color: {fg};
                 min-height: 26px;
-                padding: 4px 10px;
-                border-radius: 6px;
+                padding: 4px 11px;
+                border-radius: 7px;
+                outline: none;
+            }}
+            QPushButton:hover {{
+                background: {btn_hover};
+                border: 1px solid {accent};
+            }}
+            QPushButton:pressed {{
+                background: {btn_press};
+            }}
+            QPushButton:disabled {{
+                color: {muted};
+                border: 1px solid transparent;
+                background: transparent;
             }}
             QPushButton#PresetButton {{
-                background: {input_bg};
+                background: {btn_bg};
                 border: 1px solid {border};
-                border-radius: 6px;
-                padding: 3px 9px;
-                min-height: 22px;
-                font-size: 9.5pt;
+                border-radius: 7px;
+                padding: 4px 10px;
+                min-height: 24px;
+                font-size: 9.3pt;
                 font-weight: 500;
                 color: {fg};
             }}
             QPushButton#PresetButton:hover {{
+                background: {btn_hover};
                 border: 1px solid {accent};
-                color: {accent};
+                color: {fg};
             }}
-            QPushButton#PresetButton:checked {{
-                background: {accent};
-                border: 1px solid {accent};
-                color: {accent_fg};
-            }}
+            QPushButton#PresetButton:checked,
             QPushButton#PresetButton[active="true"] {{
                 background: {accent};
-                border: 1px solid {accent_fg};
+                border: 1px solid {accent};
                 color: {accent_fg};
                 font-weight: 700;
             }}
+            QPushButton#PresetButton:checked:hover,
+            QPushButton#PresetButton[active="true"]:hover {{
+                background: {accent_hover};
+                border: 1px solid {accent_hover};
+                color: {accent_fg};
+            }}
             QLabel#PresetActiveBadge {{
-                background: transparent;
-                border: 1px solid {border};
-                border-radius: 6px;
-                padding: 1px 7px;
+                background: {nav_active_bg};
+                border: 1px solid {accent};
+                border-radius: 7px;
+                padding: 2px 9px;
                 font-size: 9pt;
                 font-weight: 600;
-                color: {muted};
+                color: {fg};
             }}
             QPushButton#MiniReset {{
                 background: transparent;
                 border: 1px solid {border};
-                border-radius: 5px;
+                border-radius: 6px;
                 padding: 0;
+                min-height: 22px;
                 font-size: 10pt;
                 color: {fg};
             }}
@@ -2636,23 +2887,23 @@ class GlassCenterWindow(QMainWindow):
             }}
             QLabel#ActiveBadge {{
                 background: {accent}; color: {accent_fg};
-                border-radius: 6px; padding: 2px 8px;
+                border-radius: 7px; padding: 2px 9px;
                 font-size: 9pt; font-weight: 600;
             }}
             QFrame#NavPane {{
                 background: {nav_bg};
                 border: 1px solid {border};
-                border-radius: 8px;
+                border-radius: 10px;
             }}
             QFrame#GlassCard {{
                 background: {card_bg};
                 border: 1px solid {border};
-                border-radius: 8px;
+                border-radius: 10px;
             }}
             QFrame#AlertBanner {{
                 background: {alert_bg};
                 border: 1px solid {accent};
-                border-radius: 8px;
+                border-radius: 10px;
             }}
             QLabel#AlertText {{
                 font-size: 10pt;
@@ -2662,24 +2913,25 @@ class GlassCenterWindow(QMainWindow):
             QFrame#ThemeCard {{
                 background: {card_bg};
                 border: 1px solid {border};
-                border-radius: 8px;
+                border-radius: 10px;
+            }}
+            QFrame#ThemeCard:hover {{
+                border: 1px solid {accent};
             }}
             QFrame#ThemeCard[selected="true"] {{
                 border: 2px solid {accent};
+                background: {nav_active_bg};
             }}
             QLabel#WallThumb {{
                 background: {input_bg};
                 border: 1px solid {border};
-                border-radius: 6px;
+                border-radius: 8px;
                 color: {muted};
-            }}
-            QPushButton {{
-                outline: none;
             }}
             QPushButton#NavButton {{
                 text-align: left;
-                padding: 8px 10px;
-                border-radius: 6px;
+                padding: 8px 11px;
+                border-radius: 7px;
                 border: 1px solid transparent;
                 background: transparent;
                 color: {fg};
@@ -2687,6 +2939,7 @@ class GlassCenterWindow(QMainWindow):
             }}
             QPushButton#NavButton:hover {{
                 background: {card_bg};
+                border: 1px solid {border};
             }}
             QPushButton#NavButton:checked {{
                 background: {nav_active_bg};
@@ -2699,13 +2952,19 @@ class GlassCenterWindow(QMainWindow):
                 background: {accent};
                 color: {accent_fg};
                 border: 1px solid {accent};
-                border-radius: 6px;
+                border-radius: 7px;
                 padding: 6px 14px;
                 min-height: 26px;
                 font-weight: 600;
             }}
             QPushButton#PrimaryButton:hover {{
                 background: {accent_hover};
+                border: 1px solid {accent_hover};
+            }}
+            QPushButton#PrimaryButton:disabled {{
+                background: {track_bg};
+                border: 1px solid {border};
+                color: {muted};
             }}
             QSlider::groove:horizontal {{
                 height: 6px;
@@ -2739,6 +2998,7 @@ class GlassCenterWindow(QMainWindow):
             }}
             QCheckBox {{
                 spacing: 8px;
+                color: {fg};
             }}
             QCheckBox::indicator {{
                 width: 16px;
@@ -2764,23 +3024,51 @@ class GlassCenterWindow(QMainWindow):
                 background: {accent};
                 border-radius: 5px;
             }}
+            QComboBox {{
+                background: {input_bg};
+                border: 1px solid {border};
+                border-radius: 7px;
+                padding: 4px 10px;
+                min-height: 24px;
+                color: {fg};
+            }}
+            QComboBox:hover, QComboBox:focus {{
+                border: 1px solid {accent};
+            }}
+            QComboBox QAbstractItemView {{
+                background: {"#1b212a" if is_dark else "#f5f7fa"};
+                border: 1px solid {border};
+                border-radius: 7px;
+                color: {fg};
+                selection-background-color: {sel_tint_bg};
+                selection-color: {fg};
+                outline: none;
+            }}
             QLineEdit, QListWidget, QPlainTextEdit#LogView {{
                 background: {input_bg};
                 border: 1px solid {border};
-                border-radius: 4px;
+                border-radius: 7px;
                 padding: 5px 8px;
+                color: {fg};
+            }}
+            QListWidget::item {{
+                border-radius: 5px;
+                padding: 3px 6px;
+            }}
+            QListWidget::item:selected {{
+                background: {sel_tint_bg};
                 color: {fg};
             }}
             QTableWidget {{
                 background: transparent;
                 alternate-background-color: {alt_bg};
                 border: 1px solid {border};
-                border-radius: 4px;
+                border-radius: 7px;
                 gridline-color: transparent;
-                selection-background-color: {accent};
-                selection-color: {accent_fg};
+                selection-background-color: {sel_tint_bg};
+                selection-color: {fg};
             }}
-            QTableWidget::item {{ padding: 3px 6px; }}
+            QTableWidget::item {{ padding: 4px 7px; }}
             QHeaderView::section {{
                 background: {input_bg};
                 border: none;
@@ -2792,12 +3080,31 @@ class GlassCenterWindow(QMainWindow):
             QLineEdit:focus {{
                 border: 1px solid {accent};
             }}
+            QScrollBar:vertical {{
+                background: transparent;
+                width: 8px;
+                margin: 2px 1px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {scroll_col};
+                border-radius: 4px;
+                min-height: 28px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: {accent};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+                background: transparent;
+                height: 0px;
+            }}
             QPlainTextEdit#LogView {{
                 font-family: "JetBrains Mono", monospace;
                 font-size: 11px;
             }}
             """
         )
+        self._sync_accent_swatches(mode)
 
     def _update_wall_thumb(self, path: str):
         if path and os.path.isfile(path):
@@ -2813,7 +3120,160 @@ class GlassCenterWindow(QMainWindow):
         self.wall_thumb.setPixmap(QPixmap())
         self.wall_thumb.setText("Önizleme yok")
 
+    def _sync_accent_swatches(self, mode: str | None = None):
+        if not getattr(self, "accent_swatch_buttons", None):
+            return
+        mode = mode or detect_active_mode()
+        is_dark = mode == "koyu"
+        cur_dk, cur_lt = read_accent_pair()
+        cur_active = (cur_dk if is_dark else cur_lt).lower()
+        ring_col = "#ffffff" if is_dark else "#1d232b"
+        idle_border = "rgba(255,255,255,0.32)" if is_dark else "rgba(29,35,43,0.22)"
+        matched = False
+        for name, dk, lt, sw in self.accent_swatch_buttons:
+            is_sel = (cur_dk.lower() == dk.lower() and cur_lt.lower() == lt.lower()) or (
+                cur_active == (dk.lower() if is_dark else lt.lower())
+            )
+            if is_sel:
+                matched = True
+            col_hex = dk if is_dark else lt
+            c = QColor(col_hex)
+            luma = 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()
+            tick_col = "#14181e" if luma > 145 else "#ffffff"
+            sw.setText("✓" if is_sel else "")
+            sw.setStyleSheet(
+                f"QPushButton {{ background: {col_hex}; color: {tick_col}; font-weight: 700; font-size: 10pt; "
+                f"border-radius: 14px; padding: 0; min-height: 0; "
+                f"border: {'2.5px solid ' + ring_col if is_sel else '2px solid ' + idle_border}; }}"
+                f"QPushButton:hover {{ border: 2.5px solid {ring_col}; }}"
+            )
+        if self.custom_accent_btn is not None:
+            is_custom = not matched
+            self.custom_accent_btn.blockSignals(True)
+            self.custom_accent_btn.setChecked(is_custom)
+            self.custom_accent_btn.blockSignals(False)
+            self.custom_accent_btn.setText(f"Özel ({cur_active})" if is_custom else "Özel…")
+            self._set_widget_prop(self.custom_accent_btn, "active", "true" if is_custom else "false")
+
+    def _set_widget_prop(self, widget: QWidget, name: str, val: str):
+        if widget.property(name) != val:
+            widget.setProperty(name, val)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+
+    def _current_blur_tuple(self) -> tuple[int, int, int, int, int, int, int, int, int]:
+        return (
+            self.blur_slider.value(),
+            self.noise_slider.value(),
+            self.sys_opa_act_slider.value(),
+            self.sys_opa_inact_slider.value(),
+            self.brw_opa_act_slider.value(),
+            self.brw_opa_inact_slider.value(),
+            self.kv_opa_slider.value(),
+            self.extra_opa_act_slider.value(),
+            self.extra_opa_inact_slider.value(),
+        )
+
+    def _current_blur_snapshot(self) -> tuple:
+        return (
+            self._current_blur_tuple(),
+            self.gtk3_blur_cb.isChecked(),
+            self.gtk4_blur_cb.isChecked(),
+        )
+
+    def _on_custom_preset_clicked(self):
+        if self.custom_preset_btn is not None:
+            self.custom_preset_btn.setChecked(True)
+            self._set_widget_prop(self.custom_preset_btn, "active", "true")
+
+    def _on_blur_controls_edited(self):
+        if getattr(self, "_syncing_ui", False):
+            return
+        mode = detect_active_mode()
+        cur = self._current_blur_tuple()
+        g3 = self.gtk3_blur_cb.isChecked()
+        g4 = self.gtk4_blur_cb.isChecked()
+        preset = match_blur_preset(cur, mode, g3, g4)
+        self._apply_preset_bar_state(preset)
+        if hasattr(self, "blur_dirty_lbl") and self._applied_blur_snapshot is not None:
+            dirty = self._current_blur_snapshot() != self._applied_blur_snapshot
+            self.blur_dirty_lbl.setVisible(dirty)
+        self._update_fine_tune_summary()
+
+    def _update_fine_tune_summary(self):
+        if not hasattr(self, "fine_tune_sec"):
+            return
+        g_parts = []
+        if self.gtk4_blur_cb.isChecked():
+            g_parts.append("GTK4")
+        if self.gtk3_blur_cb.isChecked():
+            g_parts.append("GTK3")
+        gtk_txt = "+".join(g_parts) if g_parts else "GTK kapalı"
+        self.fine_tune_sec.set_summary(
+            f"Sistem %{self.sys_opa_act_slider.value()} · Tarayıcı %{self.brw_opa_act_slider.value()} · {gtk_txt}"
+        )
+
+    def _apply_preset_bar_state(self, preset: str | None):
+        preset_labels = {
+            "hafif": "Hafif Cam",
+            "dengeli": "Dengeli Cam",
+            "yogun": "Yoğun Cam",
+            "opak": "Opak (cam kapalı)",
+            "pil": "Pil Dostu",
+            "odak": "Odak / Ofis",
+            "gece": "Gece",
+        }
+        preset_tips = {
+            "hafif": "Hafif saydamlık, yüksek okunaklılık (Blur 11 · Sistem %90 · Kvantum %82–86)",
+            "dengeli": "Önerilen günlük cam dengesi (Blur 15 · Sistem %80 · Kvantum %68–76)",
+            "yogun": "Belirgin buzlu cam derinliği (Blur 15 · Sistem %72 · Kvantum %60–68)",
+            "opak": "Tüm pencere ve menü şeffaflığını kapatır (%100 opak)",
+            "pil": "Düşük GPU tüketimi için hafif bulanıklık (Blur 8 · Sistem %86)",
+            "odak": "Tarayıcılar %100 opak, sistem uygulamaları hafif cam",
+            "gece": "Gece kullanımı için derin koyu cam (Blur 15 · Kvantum %50)",
+        }
+        for pid, button in self.preset_buttons.items():
+            is_active = pid == preset
+            button.blockSignals(True)
+            button.setChecked(is_active)
+            button.blockSignals(False)
+            tip = preset_tips.get(pid, "")
+            button.setToolTip(f"Etkin profil — {tip}" if is_active else tip)
+            self._set_widget_prop(button, "active", "true" if is_active else "false")
+
+        is_custom = preset is None
+        if self.custom_preset_btn is not None:
+            self.custom_preset_btn.setVisible(is_custom)
+            self.custom_preset_btn.blockSignals(True)
+            self.custom_preset_btn.setChecked(is_custom)
+            self.custom_preset_btn.blockSignals(False)
+            self._set_widget_prop(self.custom_preset_btn, "active", "true" if is_custom else "false")
+
+        lbl = getattr(self, "preset_active_lbl", None)
+        if lbl is not None:
+            if preset:
+                lbl.setText(f"Etkin: {preset_labels.get(preset, preset)}")
+            else:
+                lbl.setText("Etkin: Özel")
+        if hasattr(self, "side_blur_lbl"):
+            bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
+            blur_dot = '<span style="color:#4ade80;">●</span>' if bbdx else '<span style="color:#f0a94c;">●</span>'
+            p_short = {
+                "hafif": "Hafif Cam", "dengeli": "Dengeli", "yogun": "Yoğun Cam",
+                "opak": "Opak", "pil": "Pil Dostu", "odak": "Odak/Ofis", "gece": "Gece",
+            }.get(preset, "Özel")
+            self.side_blur_lbl.setText(
+                f'{blur_dot} {p_short} · {"Better Blur DX" if bbdx else "Standart Blur"}'
+            )
+
     def refresh_state(self):
+        self._syncing_ui = True
+        try:
+            self._refresh_state_inner()
+        finally:
+            self._syncing_ui = False
+
+    def _refresh_state_inner(self):
         mode = detect_active_mode()
         for mid, card in self.theme_cards.items():
             card.set_selected(mid == mode)
@@ -2867,9 +3327,12 @@ class GlassCenterWindow(QMainWindow):
         for m in self._slider_rows.values():
             m["rst_btn"].setEnabled(m["slider"].value() != m["default"])
         g3_on, g4_on = read_gtk_blur_prefs()
-        self.gtk3_blur_cb.setChecked(g3_on)
-        self.gtk4_blur_cb.setChecked(g4_on)
+        self._set_checkbox_silent(self.gtk3_blur_cb, g3_on)
+        self._set_checkbox_silent(self.gtk4_blur_cb, g4_on)
         self._set_checkbox_silent(self.chromium_x11_cb, chromium_xwayland_enabled())
+        self._applied_blur_snapshot = self._current_blur_snapshot()
+        if hasattr(self, "blur_dirty_lbl"):
+            self.blur_dirty_lbl.setVisible(False)
 
         # Parse glass-blur durum
         blur_tool = find_tool("glass-blur")
@@ -2912,6 +3375,8 @@ class GlassCenterWindow(QMainWindow):
         classes = [c.strip() for c in raw_cls.replace("\\n", "\n").splitlines() if c.strip()]
         self._all_classes = sorted(set(classes), key=str.lower)
         self._filter_classes(self.filter_input.text())
+        if hasattr(self, "all_classes_sec"):
+            self.all_classes_sec.set_summary(f"{len(self._all_classes)} sınıf")
 
         # Updates & Maintenance tab live state
         self.upd_fields["build_ready"].setText(build_status)
@@ -2977,40 +3442,46 @@ class GlassCenterWindow(QMainWindow):
         act_acc = dk if mode == "koyu" else lt
         if hasattr(self, "sel_preview"):
             self.sel_preview.set_colors(act_acc, mode == "koyu")
-        if hasattr(self, "pill_mode"):
-            self.pill_mode.setText(f"Mod: {mode_labels.get(mode, mode)}")
-            self.pill_accent.setText(f"● Vurgu: {act_acc}")
-            self.pill_accent.setStyleSheet(
-                f"QLabel#StatusPill {{ color: {act_acc}; }}"
+        self._sync_accent_swatches(mode)
+        self._update_fine_tune_summary()
+
+        preset = detect_active_blur_preset(mode)
+        plabels = {
+            "hafif": "Hafif Cam", "dengeli": "Dengeli", "yogun": "Yoğun Cam",
+            "opak": "Opak", "pil": "Pil Dostu", "odak": "Odak/Ofis", "gece": "Gece",
+        }
+        p_name = plabels.get(preset, "Özel")
+
+        if hasattr(self, "side_mode_lbl"):
+            self.side_mode_lbl.setText(
+                f'{mode_labels.get(mode, mode)} · <span style="color:{act_acc};">●</span> {act_acc}'
             )
-            preset = detect_active_blur_preset(mode)
-            plabels = {
-                "hafif": "Hafif Cam", "dengeli": "Dengeli", "yogun": "Yoğun Cam",
-                "opak": "Opak", "pil": "Pil Dostu", "odak": "Odak/Ofis", "gece": "Gece",
-            }
-            self.pill_profile.setText(f"Profil: {plabels.get(preset, 'Özel')}")
-            self.pill_blur.setText("Blur: Better Blur DX ✓" if bbdx else "Blur: Standart")
+            blur_dot = '<span style="color:#4ade80;">●</span>' if bbdx else '<span style="color:#f0a94c;">●</span>'
+            self.side_blur_lbl.setText(
+                f'{blur_dot} {p_name} · {"Better Blur DX" if bbdx else "Standart Blur"}'
+            )
 
         eh = inspect_edge_health()
-        if hasattr(self, "pill_edge"):
-            if eh["ok"]:
-                self.pill_edge.setText(f"Edge: {eh['launcher']} ✓")
-            else:
-                self.pill_edge.setText("Edge: ⚠ Onarım Önerilir")
         if hasattr(self, "edge_health_badge"):
-            self.edge_health_badge.setText("Sorunsuz ✓" if eh["ok"] else f"{len(eh['issues'])} Sorun Bulundu")
-            theme_lock = (
-                "Açık (maviye sıfırlanabilir)" if eh["follows_sys"] is True
-                else ("Kilitli / Güvenli" if eh["follows_sys"] is False else "Profil bulunamadı")
+            self.edge_health_badge.setText(
+                f"Edge: {eh['launcher']} ✓" if eh["ok"] else f"Edge: {len(eh['issues'])} Sorun"
             )
             lines = [
-                f"• Başlatıcı: {eh['launcher']}   |   Popup koruması: {'Aktif (%100 opak)' if eh['popup_ok'] else 'Eksik'}   |   Sistem tema takibi: {theme_lock}",
+                f"Edge Başlatıcı: {eh['launcher']}   |   Popup Koruması: {'Aktif (%100 opak)' if eh['popup_ok'] else 'Eksik'}",
             ]
             if eh["issues"]:
-                lines.append("• Tespit edilenler: " + " · ".join(eh["issues"]))
+                lines.append("Tespit edilenler: " + " · ".join(eh["issues"]))
             else:
-                lines.append("• Edge/Chromium eklenti balonları ve menüleri KWin kurallarıyla %100 opak korunuyor.")
+                lines.append("Edge/Chromium eklenti balonları ve menüleri KWin kurallarıyla %100 opak korunuyor.")
             self.edge_diag_lbl.setText("\n".join(lines))
+
+        if hasattr(self, "blur_tech_sec"):
+            blur_st = "Better Blur DX" if bbdx else "Standart Blur"
+            kwin_v = self.st_fields["kwin"].text() if hasattr(self, "st_fields") else "—"
+            edge_st = "Edge ✓" if eh["ok"] else "⚠ Edge Onarım"
+            self.blur_tech_sec.set_summary(f"{blur_st} · KWin {kwin_v} · {edge_st}")
+            if not eh["ok"]:
+                self.blur_tech_sec.set_expanded(True)
 
     def choose_custom_accent_color(self):
         dk, lt = read_accent_pair()
@@ -3031,15 +3502,6 @@ class GlassCenterWindow(QMainWindow):
             set_chromium_xwayland(True)
         self.apply_blur_tuning()
         self.status_lbl.setText("Edge başlatıcı bayrakları, extra-classes çakışması ve KWin popup koruması onarıldı. Edge'i yeniden başlat.")
-
-    def repair_edge_theme_reset(self):
-        ok, msg = fix_edge_theme_color_lock()
-        if ok:
-            self.status_lbl.setText(msg)
-            QMessageBox.information(self, "Edge Tema Rengi Düzeltildi", msg)
-        else:
-            QMessageBox.warning(self, "Edge Tema Onarımı", msg)
-        self.refresh_state()
 
     def _set_checkbox_silent(self, cb: QCheckBox, checked: bool):
         cb.blockSignals(True)
@@ -3182,6 +3644,8 @@ class GlassCenterWindow(QMainWindow):
             return
 
         self.dep_badge.setText(f"{len(missing)} eksik" if missing else "Tümü kurulu")
+        if hasattr(self, "deps_sec"):
+            self.deps_sec.set_summary(f"⚠ {len(missing)} eksik" if missing else "Tümü kurulu ✓")
         self.btn_dep_install.setEnabled(bool(installable))
 
         if missing:
@@ -3259,6 +3723,12 @@ class GlassCenterWindow(QMainWindow):
             self.kwin_sync_badge.setText("Eşitleme Gerekli!")
         else:
             self.kwin_sync_badge.setText("Uyumlu")
+        if hasattr(self, "kwin_maint_sec"):
+            self.kwin_maint_sec.set_summary(
+                f"⚠ Eşitleme Gerekli ({kcur})" if kwin_sync else f"Uyumlu · KWin {kcur}"
+            )
+            if kwin_sync:
+                self.kwin_maint_sec.set_expanded(True)
 
         if repo_upd:
             self.repo_badge.setText("Güncelleme Var!")
@@ -3294,7 +3764,7 @@ class GlassCenterWindow(QMainWindow):
         elif self._banner_action == "repo":
             self.update_theme_from_github()
         elif self._banner_action == "tab":
-            self._switch_page(3)
+            self._switch_page(4)
 
     def toggle_kwin_watcher(self, enabled: bool):
         unit = "glass-blur-watch.path"
@@ -3383,6 +3853,8 @@ class GlassCenterWindow(QMainWindow):
                 stderr=subprocess.DEVNULL,
             )
         self._apply_chrome_style()
+        bbdx = kread("kwinrc", "Plugins", "better_blur_dxEnabled", "false").lower() == "true"
+        self._refresh_header_and_edge(mode, bbdx)
         self.status_lbl.setText(f"Vurgu rengi uygulandı: {label or dark_hex} (Koyu {dark_hex} / Açık {light_hex})")
 
     def toggle_icon_accent(self, enabled: bool):
@@ -3655,6 +4127,9 @@ class GlassCenterWindow(QMainWindow):
         self._sync_preset_and_tray(detect_active_mode())
         self.status_lbl.setText("Sistem tepsisi ikonu etkinleştirildi.")
 
+    def _sync_tray_menu(self):
+        self._sync_preset_and_tray(detect_active_mode())
+
     def _sync_preset_and_tray(self, mode):
         preset = detect_active_blur_preset(mode)
         preset_labels = {
@@ -3666,21 +4141,7 @@ class GlassCenterWindow(QMainWindow):
             "odak": "Odak / Ofis",
             "gece": "Gece",
         }
-        for pid, button in self.preset_buttons.items():
-            is_active = pid == preset
-            button.setChecked(is_active)
-            button.setToolTip("Etkin profil" if is_active else "Bu profili uygula")
-            # Etkin profil hem dolgu hem kalın çerçeveyle ayrışsın (QSS [active="true"])
-            if button.property("active") != is_active:
-                button.setProperty("active", is_active)
-                button.style().unpolish(button)
-                button.style().polish(button)
-        lbl = getattr(self, "preset_active_lbl", None)
-        if lbl is not None:
-            if preset:
-                lbl.setText(f"Etkin: {preset_labels.get(preset, preset)}")
-            else:
-                lbl.setText("Etkin: Özel ayarlar")
+        self._apply_preset_bar_state(preset)
         if self.tray_icon is None:
             return
         mode_labels = {"koyu": "Glass Koyu", "acik": "Glass Açık", "alacakaranlik": "Glass Alacakaranlık"}
@@ -3946,7 +4407,7 @@ class GlassCenterWindow(QMainWindow):
 
         extra_classes = sanitize_extra_classes_file()
         if extra_classes:
-            part = "|".join(re.escape(c) for c in extra_classes).replace("\\", "\\\\")
+            part = "|".join(_escape_wmclass_for_ini(c) for c in extra_classes)
             self._update_rule_section(
                 "glass-blur-extra",
                 {
@@ -4039,25 +4500,29 @@ class GlassCenterWindow(QMainWindow):
     def apply_glass_preset(self, preset_id: str):
         presets = glass_preset_values(detect_active_mode())
         b, n, sa, si, ba, bi, kv, ea, ei = presets.get(preset_id, presets["dengeli"])
-        self.blur_slider.setValue(b)
-        self.noise_slider.setValue(n)
-        self.sys_opa_act_slider.setValue(sa)
-        self.sys_opa_inact_slider.setValue(si)
-        self.brw_opa_act_slider.setValue(ba)
-        self.brw_opa_inact_slider.setValue(bi)
-        self.kv_opa_slider.setValue(kv)
-        self.extra_opa_act_slider.setValue(ea)
-        self.extra_opa_inact_slider.setValue(ei)
-        is_opak = preset_id == "opak"
-        saved = set_opak_mode(is_opak, self.gtk3_blur_cb.isChecked(), self.gtk4_blur_cb.isChecked())
-        if is_opak:
-            self.gtk3_blur_cb.setChecked(False)
-            self.gtk4_blur_cb.setChecked(False)
-        elif saved:
-            self.gtk3_blur_cb.setChecked(bool(saved.get("gtk3", False)))
-            self.gtk4_blur_cb.setChecked(bool(saved.get("gtk4", True)))
-        else:
-            self.gtk4_blur_cb.setChecked(True)
+        self._syncing_ui = True
+        try:
+            self.blur_slider.setValue(b)
+            self.noise_slider.setValue(n)
+            self.sys_opa_act_slider.setValue(sa)
+            self.sys_opa_inact_slider.setValue(si)
+            self.brw_opa_act_slider.setValue(ba)
+            self.brw_opa_inact_slider.setValue(bi)
+            self.kv_opa_slider.setValue(kv)
+            self.extra_opa_act_slider.setValue(ea)
+            self.extra_opa_inact_slider.setValue(ei)
+            is_opak = preset_id == "opak"
+            saved = set_opak_mode(is_opak, self.gtk3_blur_cb.isChecked(), self.gtk4_blur_cb.isChecked())
+            if is_opak:
+                self.gtk3_blur_cb.setChecked(False)
+                self.gtk4_blur_cb.setChecked(False)
+            elif saved:
+                self.gtk3_blur_cb.setChecked(bool(saved.get("gtk3", False)))
+                self.gtk4_blur_cb.setChecked(bool(saved.get("gtk4", True)))
+            else:
+                self.gtk4_blur_cb.setChecked(True)
+        finally:
+            self._syncing_ui = False
         self.apply_blur_tuning()
 
     def reset_blur_defaults(self):
@@ -4113,6 +4578,12 @@ class GlassCenterWindow(QMainWindow):
         )
 
 
+    def _has_unsaved_blur_changes(self) -> bool:
+        return (
+            self._applied_blur_snapshot is not None
+            and self._current_blur_snapshot() != self._applied_blur_snapshot
+        )
+
     def closeEvent(self, event):
         if not self.isMaximized():
             self.settings.setValue("window_width", self.width())
@@ -4122,6 +4593,23 @@ class GlassCenterWindow(QMainWindow):
             event.ignore()
             self.hide()
             return
+        if self._has_unsaved_blur_changes():
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setWindowTitle("Uygulanmamış Cam Ayarları")
+            box.setText("Buzlu Cam ayarlarında henüz uygulanmamış değişiklikler var.")
+            box.setInformativeText("Çıkmadan önce bu değişiklikleri uygulamak ister misin?")
+            btn_apply = box.addButton("Uygula ve Çık", QMessageBox.ButtonRole.AcceptRole)
+            btn_discard = box.addButton("Kaydetmeden Çık", QMessageBox.ButtonRole.DestructiveRole)
+            btn_cancel = box.addButton("İptal", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(btn_apply)
+            box.exec()
+            clicked = box.clickedButton()
+            if clicked == btn_cancel:
+                event.ignore()
+                return
+            if clicked == btn_apply:
+                self.apply_blur_tuning()
         super().closeEvent(event)
 
 

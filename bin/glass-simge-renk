@@ -801,6 +801,7 @@ def _patch_kde_colors_file(path: Path, accent_hex: str, is_dark: bool = False):
         "Colors:Button": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
         "Colors:Complementary": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
         "Colors:Header": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
+        "Colors:Header][Inactive": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
         "Colors:Tooltip": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
         "Colors:View": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},
         "Colors:Window": {"DecorationFocus": rgb, "DecorationHover": rgb, "ForegroundActive": rgb},

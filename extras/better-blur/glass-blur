@@ -605,8 +605,11 @@ chromium_classes = [
 ]
 brw_glass_on = (int(brw_act or 100) < 100) or (int(brw_inact or 100) < 100)
 
+def _escape_wmclass_for_ini(c: str) -> str:
+    return re.sub(r"([.^$*+?{}\[\]|()\\])", r"\\\\\1", c)
+
 # Chromium/Edge eklenti balonları, menü, açılır liste ve ipuçları her zaman %100 opak kalır.
-all_cr_part = "|".join(re.escape(c) for c in (chromium_wl + chromium_classes)).replace("\\", "\\\\")
+all_cr_part = "|".join(_escape_wmclass_for_ini(c) for c in (chromium_wl + chromium_classes))
 put_rule("glass-blur-chromium-popups", {
     "Description": "Glass Blur — Chromium/Edge Menü & Eklenti Popup Koruması (%100 Opak)",
     "opacityactive": "100",
@@ -622,7 +625,7 @@ put_rule("glass-blur-chromium-popups", {
 # XWayland Chromium ana pencereleri: yalnız başlığında tarayıcı adı geçen ana pencereler
 # cam olur; types=1 ile açılan eklenti balonları bu başlığa uymadığı için %100 opak kalır!
 if chromium_x11 and brw_glass_on:
-    cr_part = "|".join(re.escape(c) for c in chromium_classes).replace("\\", "\\\\")
+    cr_part = "|".join(_escape_wmclass_for_ini(c) for c in chromium_classes)
     put_rule("glass-blur-chromium", {
         "Description": "Glass Blur — Chromium/Edge Ana Pencere (XWayland, Eklenti Popup Hariç)",
         "opacityactive": brw_act,
@@ -648,7 +651,7 @@ if os.path.exists(extra_path):
     with open(extra_path, encoding="utf-8", errors="ignore") as f:
         extra_classes = [ln.strip() for ln in f if ln.strip() and ln.strip().lower() not in browser_low]
 if extra_classes:
-    part = "|".join(re.escape(c) for c in extra_classes).replace("\\", "\\\\")
+    part = "|".join(_escape_wmclass_for_ini(c) for c in extra_classes)
     put_rule("glass-blur-extra", {
         "Description": "Glass Blur — Ek cam uygulamaları",
         "opacityactive": ext_act,

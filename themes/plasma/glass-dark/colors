@@ -1,3 +1,12 @@
+# SPDX-FileCopyrightText: Andrew Lake <jamboarder@gmail.com>
+# SPDX-FileCopyrightText: Marco Martin <notmart@gmail.com>
+# SPDX-FileCopyrightText: Nate Graham <nate@kde.org>
+# SPDX-FileCopyrightText: Noah Davis <noahadvs@gmail.com>
+# SPDX-FileCopyrightText: Neal Gompa <ngompa@kde.org>
+# SPDX-FileCopyrightText: David Redondo <kde@david-redondo.de>
+# SPDX-FileCopyrightText: Thomas Duckworth <tduck973564@gmail.com>
+# SPDX-License-Identifier: LGPL-2.0-or-later
+
 [ColorEffects:Disabled]
 Color=56,56,56
 ColorAmount=0
@@ -19,105 +28,131 @@ IntensityAmount=0
 IntensityEffect=0
 
 [Colors:Button]
-BackgroundAlternate=30,87,116
-BackgroundNormal=41,44,48
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
+BackgroundAlternate=48,54,64
+BackgroundNormal=36,42,50
+DecorationFocus=229,150,106
+DecorationHover=229,150,106
+ForegroundActive=229,150,106
+ForegroundInactive=168,178,190
+ForegroundLink=240,169,130
 ForegroundNegative=218,68,83
 ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
+ForegroundNormal=238,242,246
 ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
+ForegroundVisited=196,154,218
 
 [Colors:Complementary]
-BackgroundAlternate=30,87,116
-BackgroundNormal=32,35,38
+BackgroundAlternate=38,44,54
+BackgroundNormal=26,31,38
+DecorationFocus=229,150,106
+DecorationHover=229,150,106
+ForegroundActive=229,150,106
 ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
+ForegroundLink=240,169,130
 ForegroundNegative=218,68,83
 ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
+ForegroundNormal=238,242,246
 ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
+ForegroundVisited=196,154,218
 
 [Colors:Header]
-BackgroundAlternate=32,35,38
-BackgroundNormal=41,44,48
+BackgroundAlternate=20,24,30
+BackgroundNormal=20,24,30
+DecorationFocus=229,150,106
+DecorationHover=229,150,106
+ForegroundActive=229,150,106
 ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
+ForegroundLink=240,169,130
 ForegroundNegative=218,68,83
 ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
+ForegroundNormal=238,242,246
 ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
+ForegroundVisited=196,154,218
 
 [Colors:Header][Inactive]
-BackgroundAlternate=41,44,48
-BackgroundNormal=32,35,38
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
+BackgroundAlternate=20,24,30
+BackgroundNormal=20,24,30
+DecorationFocus=229,150,106
+DecorationHover=229,150,106
+ForegroundActive=229,150,106
+ForegroundInactive=146,156,168
+ForegroundLink=240,169,130
 ForegroundNegative=218,68,83
 ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
+ForegroundNormal=212,220,228
 ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
+ForegroundVisited=196,154,218
 
 [Colors:Selection]
-BackgroundAlternate=30,87,116
-ForegroundActive=252,252,252
-ForegroundInactive=161,169,177
-ForegroundLink=253,188,75
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
+BackgroundAlternate=72,54,46
+BackgroundNormal=83,62,53
+DecorationFocus=229,150,106
+DecorationHover=229,150,106
+ForegroundActive=255,255,255
+ForegroundInactive=198,204,212
+ForegroundLink=255,210,155
+ForegroundNegative=255,138,146
+ForegroundNeutral=255,196,135
+ForegroundNormal=245,248,252
+ForegroundPositive=153,224,171
+ForegroundVisited=205,168,255
 
 [Colors:Tooltip]
-BackgroundAlternate=32,35,38
-BackgroundNormal=41,44,48
+BackgroundAlternate=26,31,38
+BackgroundNormal=30,36,44
+DecorationFocus=229,150,106
+DecorationHover=229,150,106
+ForegroundActive=229,150,106
 ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
+ForegroundLink=240,169,130
 ForegroundNegative=218,68,83
 ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
+ForegroundNormal=238,242,246
 ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
+ForegroundVisited=196,154,218
 
 [Colors:View]
-BackgroundAlternate=29,31,34
-BackgroundNormal=20,22,24
+BackgroundAlternate=26,31,38
+BackgroundNormal=20,24,30
+DecorationFocus=229,150,106
+DecorationHover=229,150,106
+ForegroundActive=229,150,106
 ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
+ForegroundLink=240,169,130
 ForegroundNegative=218,68,83
 ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
+ForegroundNormal=238,242,246
 ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
+ForegroundVisited=196,154,218
 
 [Colors:Window]
-BackgroundAlternate=41,44,48
-BackgroundNormal=32,35,38
+BackgroundAlternate=26,31,38
+BackgroundNormal=20,24,30
+DecorationFocus=229,150,106
+DecorationHover=229,150,106
+ForegroundActive=229,150,106
 ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
+ForegroundLink=240,169,130
 ForegroundNegative=218,68,83
 ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
+ForegroundNormal=238,242,246
 ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
+ForegroundVisited=196,154,218
 
 [General]
-ColorScheme=Breeze Dark
-Name=Breeze Dark
+Name[tr]=Glass Koyu
+AccentColor=229,150,106
+ColorScheme=GlassDark
+Name=Glass Dark
 shadeSortColumn=true
 
 [KDE]
 contrast=4
 
 [WM]
-activeBackground=39,44,49
-activeBlend=252,252,252
-activeForeground=252,252,252
-inactiveBackground=32,36,40
+activeBackground=20,24,30
+activeBlend=238,242,246
+activeForeground=238,242,246
+inactiveBackground=20,24,30
 inactiveBlend=161,169,177
 inactiveForeground=161,169,177

@@ -188,6 +188,9 @@ if ! COLOR_ERR="$("${QT_RUN_ENV[@]}" plasma-apply-colorscheme "$COLOR_SCHEME" 2>
     warn "Renk şeması canlı uygulanamadı ($COLOR_SCHEME): $COLOR_ERR"
     kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$COLOR_SCHEME"
 fi
+kwriteconfig6 --file kdeglobals --group General --key accentColorFromWallpaper false
+ACCENT_RGB="$(python3 -c 'import sys; h=sys.argv[1].lstrip("#"); print(f"{int(h[0:2],16)},{int(h[2:4],16)},{int(h[4:6],16)}")' "$ACCENT" 2>/dev/null || true)"
+[[ -n "$ACCENT_RGB" ]] && kwriteconfig6 --file kdeglobals --group General --key AccentColor "$ACCENT_RGB"
 if ! ACCENT_ERR="$("${QT_RUN_ENV[@]}" plasma-apply-colorscheme --accent-color "$ACCENT" 2>&1)"; then
     warn "Vurgu rengi canlı uygulanamadı ($ACCENT): $ACCENT_ERR"
 fi
